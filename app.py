@@ -7,23 +7,24 @@ import datetime
 import pandas as pd
 import streamlit as st
 from Bio import Entrez
+from openai import OpenAI
 
+# ================= 页面配置 =================
 st.set_page_config(
     page_title="MetaMate",
     page_icon="🧪",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="expanded"
 )
 
-# ================= 配置 =================
+# ================= 全局配置 =================
 DATA_DIR = "meta_project"
 os.makedirs(DATA_DIR, exist_ok=True)
 
 ENTREZ_EMAIL = os.getenv("ENTREZ_EMAIL", "your_email@example.com")
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
-
 Entrez.email = ENTREZ_EMAIL
 
-# ================= Session State =================
+# ================= Session State 初始化 =================
 if "project" not in st.session_state:
     st.session_state.project = {
         "name": "",
@@ -47,7 +48,6 @@ if "meta_data" not in st.session_state:
 if "logs" not in st.session_state:
     st.session_state.logs = []
 
-
 # ================= 工具函数 =================
 
 def add_log(action: str, detail: str = ""):
@@ -58,13 +58,11 @@ def add_log(action: str, detail: str = ""):
     }
     st.session_state.logs.append(entry)
 
-
 def normalize_title(title: str) -> str:
     title = title.lower()
     title = re.sub(r"[^\w\s]", "", title)
     title = re.sub(r"\s+", " ", title).strip()
     return title
-
 
 def deduplicate(papers: list[dict]) -> list[dict]:
     seen_dois = set()
@@ -82,7 +80,6 @@ def deduplicate(papers: list[dict]) -> list[dict]:
         seen_titles.add(title)
         unique.append(p)
     return unique
-
 
 def search_pubmed(query: str, max_results: int = 200) -> list[dict]:
     try:
@@ -172,106 +169,113 @@ def search_pubmed(query: str, max_results: int = 200) -> list[dict]:
         st.error(f"PubMed 检索失败：{e}")
         return []
 
+def call_ai_api(api_key: str, prompt: str, model: str = "deepseek-chat", base_url: str = "https://api.deepseek.com/v1"):
+    """通用 AI 调用函数，支持 DeepSeek 和兼容 OpenAI 格式的模型"""
+    try:
+        client = OpenAI(api_key=api_key, base_url=base_url)
+        resp = client.chat.completions.create(
+            model=model,
+            messages=[
+                {"role": "system", "content": "你是一个专业的医学科研助手，擅长系统评价和 Meta 分析。请严格按照用户要求的 JSON 格式输出。"},
+                {"role": "user", "content": prompt}
+            ],
+            temperature=0.2,
+            response_format={"type": "json_object"} # 强制输出 JSON
+        )
+        content = resp.choices[0].message.content
+        return json.loads(content)
+    except Exception as e:
+        st.error(f"AI 调用失败: {str(e)}")
+        return None
 
-def ai_screen_papers(papers: list[dict], inclusion: str, exclusion: str) -> list[dict]:
+def ai_split_topic(api_key: str, topic: str):
+    """AI 智能拆题：输入题目，返回 PICO、纳排标准、检索式"""
+    if not api_key:
+        st.warning("请先在侧边栏填入 API Key")
+        return None
+    
+    prompt = f"""
+    请根据以下研究题目，拆解出标准的 PICO 要素、纳入标准、排除标准以及 PubMed 检索式。
+    研究题目：{topic}
+    
+    请严格以以下 JSON 格式返回，不要包含其他文字：
+    {{
+        "P": "人群描述",
+        "I": "干预措施",
+        "C": "对照措施",
+        "O": "结局指标",
+        "inclusion": "纳入标准（分点列出）",
+        "exclusion": "排除标准（分点列出）",
+        "search_query": "PubMed 检索式（使用 MeSH 词和自由词组合）"
+    }}
+    """
+    return call_ai_api(api_key, prompt)
+
+def ai_screen_papers(api_key: str, papers: list[dict], inclusion: str, exclusion: str) -> list[dict]:
+    """AI 辅助初筛文献"""
     screened = []
-    for p in papers:
-        text = f"标题：{p['title']}\n摘要：{p['abstract'][:800]}"
+    if not api_key:
+        st.warning("未检测到 API Key，跳过 AI 筛选，全部标记为需人工判断")
+        for p in papers:
+            screened.append({**p, "ai_decision": "需人工判断", "decision_reason": "无 API Key"})
+        return screened
 
+    progress_bar = st.progress(0)
+    status_text = st.empty()
+    
+    for i, p in enumerate(papers):
+        text = f"标题：{p['title']}\n摘要：{p['abstract'][:800]}"
         decision = "需人工判断"
         reason = ""
 
-        if OPENAI_API_KEY:
-            try:
-                from openai import OpenAI
+        try:
+            prompt = f"""
+            你是一个医学系统评价筛选助手。
+            纳入标准：{inclusion}
+            排除标准：{exclusion}
+            
+            请判断以下文献是否可能纳入：
+            {text}
+            
+            请严格以以下 JSON 格式返回：
+            {{
+                "decision": "可能纳入" 或 "可能排除" 或 "需人工判断",
+                "reason": "简短的理由"
+            }}
+            """
+            result = call_ai_api(api_key, prompt)
+            if result:
+                decision = result.get("decision", "需人工判断")
+                reason = result.get("reason", "")
+        except Exception as e:
+            reason = f"AI 错误: {str(e)}"
 
-                client = OpenAI(api_key=OPENAI_API_KEY)
-                resp = client.chat.completions.create(
-                    model="gpt-4o-mini",
-                    messages=[
-                        {
-                            "role": "system",
-                            "content": (
-                                "你是一个医学系统评价筛选助手。"
-                                "根据纳入标准和排除标准，判断文献是否可能纳入。"
-                                "输出必须包含：可能纳入/可能排除/需人工判断，并给出简短理由。"
-                            ),
-                        },
-                        {
-                            "role": "user",
-                            "content": (
-                                f"纳入标准：{inclusion}\n"
-                                f"排除标准：{exclusion}\n\n"
-                                f"文献：\n{text}"
-                            ),
-                        },
-                    ],
-                    temperature=0.2,
-                )
-                decision_text = resp.choices[0].message.content.strip()
-                decision = decision_text.split("：")[-1].split("\n")[0].strip() or decision_text[:10]
-                reason = decision_text
-            except Exception:
-                decision = "需人工判断"
-                reason = "AI 调用失败"
-
-        screened.append(
-            {
-                **p,
-                "ai_decision": decision,
-                "decision_reason": reason,
-            }
-        )
+        screened.append({**p, "ai_decision": decision, "decision_reason": reason})
+        progress_bar.progress((i + 1) / len(papers))
+        status_text.text(f"正在筛选第 {i+1}/{len(papers)} 篇文献...")
+    
+    status_text.empty()
+    progress_bar.empty()
     return screened
-
 
 def generate_r_script(df: pd.DataFrame) -> tuple[str, str]:
     csv_path = os.path.join(DATA_DIR, "meta_data.csv")
     df.to_csv(csv_path, index=False, encoding="utf-8-sig")
 
     r_path = os.path.join(DATA_DIR, "meta_analysis.R")
-
     script = """
 library(meta)
-
 data <- read.csv("meta_data.csv", header = TRUE)
-
-# 字段说明：
-# Study  : 研究标识
-# TE     : 效应量，如 log(OR)、log(RR)、MD、SMD
-# seTE   : 标准误
-
-m <- metagen(
-  TE = TE,
-  seTE = seTE,
-  studlab = Study,
-  data = data,
-  sm = "OR",
-  comb.fixed = FALSE,
-  comb.random = TRUE
-)
-
+m <- metagen(TE = TE, seTE = seTE, studlab = Study, data = data, sm = "OR", comb.fixed = FALSE, comb.random = TRUE)
 print(m, digits = 3)
-
 pdf("forest_plot.pdf", width = 10, height = 8)
-forest(
-  m,
-  leftlabs = c("Study"),
-  rightlabs = c("OR", "95% CI"),
-  print.I2 = TRUE,
-  print.pval.Q = TRUE,
-  fontsize = 10
-)
+forest(m, leftlabs = c("Study"), rightlabs = c("OR", "95% CI"), print.I2 = TRUE, print.pval.Q = TRUE, fontsize = 10)
 dev.off()
-
 cat("森林图已生成\\n")
 """
-
     with open(r_path, "w", encoding="utf-8") as f:
         f.write(script)
-
     return csv_path, r_path
-
 
 def generate_prisma_draft(papers: list[dict], screened: list[dict]) -> dict:
     total_retrieved = len(papers)
@@ -296,55 +300,58 @@ def generate_prisma_draft(papers: list[dict], screened: list[dict]) -> dict:
         "排除原因分布": exclude_reasons,
     }
 
-
-# ================= 侧边栏 =================
+# ================= 侧边栏 (Sidebar) =================
 with st.sidebar:
-    st.title("MetaMate")
-    st.markdown("Meta 分析工作流辅助工具 · 所有 AI 输出需人工复核")
+    st.title("MetaMate 🧪")
+    st.markdown("Meta 分析工作流辅助工具")
+    
+    # --- API 配置 ---
+    st.markdown("### 🔑 API 配置")
+    api_key = st.text_input("DeepSeek / OpenAI API Key", type="password", help="请输入你的 API Key，不会保存到服务器")
+    st.caption("推荐使用 DeepSeek，性价比高。Key 仅用于本次会话。")
+    
+    # --- AI 拆题助手 ---
+    st.markdown("---")
+    st.markdown("### ✨ AI 智能助手")
+    auto_topic = st.text_input("输入研究题目", placeholder="例如：他汀类药物对老年人心血管事件的预防作用")
+    if st.button("一键拆解题目", type="primary"):
+        if auto_topic:
+            with st.spinner("AI 正在思考中..."):
+                result = ai_split_topic(api_key, auto_topic)
+                if result:
+                    st.session_state.project["name"] = auto_topic
+                    st.session_state.project["pico"] = f"P: {result['P']}\nI: {result['I']}\nC: {result['C']}\nO: {result['O']}"
+                    st.session_state.project["inclusion"] = result['inclusion']
+                    st.session_state.project["exclusion"] = result['exclusion']
+                    st.session_state.project["search_query"] = result['search_query']
+                    st.success("拆解成功！已自动填充至主界面。")
+                    st.rerun()
+                else:
+                    st.error("拆解失败，请检查 API Key 是否正确。")
+        else:
+            st.warning("请输入研究题目")
 
+    # --- 项目基本信息 ---
+    st.markdown("---")
+    st.markdown("### 📝 项目设置")
     project = st.session_state.project
+    project["name"] = st.text_input("项目名称", value=project["name"] or "新建 Meta 分析项目")
+    project["pico"] = st.text_area("PICO / 研究问题", value=project["pico"], height=100)
+    project["inclusion"] = st.text_area("纳入标准", value=project["inclusion"], height=100)
+    project["exclusion"] = st.text_area("排除标准", value=project["exclusion"], height=100)
+    
+    st.markdown("### 📊 状态概览")
+    col1, col2 = st.columns(2)
+    col1.metric("检索文献", len(st.session_state.papers))
+    col2.metric("已筛选", len(st.session_state.screened))
 
-    project["name"] = st.text_input(
-        "项目名称",
-        value=project["name"] or "肺炎诱发心肌病系统评价"
-    )
-    project["pico"] = st.text_area(
-        "PICO / 研究问题",
-        value=project["pico"]
-        or "P：肺炎患者；I/E：肺炎或重症肺炎；C：非肺炎或轻症患者；O：心肌损伤、心肌炎、心血管并发症、死亡率。",
-        height=80,
-    )
-    project["inclusion"] = st.text_area(
-        "纳入标准",
-        value=project["inclusion"]
-        or "观察性研究或RCT；报告心肌损伤或心血管并发症相关结局；可提取效应量或原始数据。",
-        height=80,
-    )
-    project["exclusion"] = st.text_area(
-        "排除标准",
-        value=project["exclusion"]
-        or "动物研究、体外研究、病例报告、综述、无法提取数据的文献。",
-        height=80,
-    )
+    st.info("⚠️ AI 输出仅供参考，所有决策需人工复核。")
 
-    st.markdown("### 项目状态")
-    st.metric("检索文献数", len(st.session_state.papers))
-    st.metric("已筛选文献数", len(st.session_state.screened))
+# ================= 主页面 (Main) =================
+st.title(f"📂 {st.session_state.project['name']}")
+st.markdown("检索 → 去重 → 初筛 → 数据提取 → 统计复现")
 
-    st.markdown("### 合规提示")
-    st.info(
-        "AI 仅用于辅助筛选、提取和生成草稿。"
-        "纳入排除、数据提取、统计模型和最终结论必须由研究者人工确认。"
-    )
-
-
-# ================= 主页面 =================
-st.title("MetaMate · Meta分析工作流")
-st.markdown("检索 → 去重 → 初筛 → 数据提取 → 统计复现 → 报告导出")
-
-tab1, tab2, tab3, tab4, tab5 = st.tabs(
-    ["1. 检索与去重", "2. 文献筛选", "3. 数据提取", "4. 统计复现", "5. 报告与日志"]
-)
+tab1, tab2, tab3, tab4, tab5 = st.tabs(["1. 检索与去重", "2. 文献筛选", "3. 数据提取", "4. 统计复现", "5. 报告与日志"])
 
 # ---------- 1. 检索与去重 ----------
 with tab1:
@@ -366,7 +373,7 @@ with tab1:
             st.session_state.screened = unique_papers
             st.session_state.project["search_query"] = query
             st.session_state.project["search_date"] = datetime.date.today().isoformat()
-            add_log("PubMed 检索", f"检索式：{query}；去重后：{len(unique_papers)} 篇")
+            add_log("PubMed 检索", f"检索式：{query[:50]}..., 获得: {len(unique_papers)} 篇")
             st.success(f"检索完成，去重后共 {len(unique_papers)} 篇文献")
 
     if st.session_state.papers:
@@ -395,6 +402,7 @@ with tab2:
         else:
             with st.spinner("正在进行 AI 初筛..."):
                 screened = ai_screen_papers(
+                    api_key,
                     st.session_state.screened or st.session_state.papers,
                     inclusion,
                     exclusion,
@@ -525,7 +533,7 @@ with tab5:
 
         st.markdown("### 方法学段落草稿")
         draft = (
-            f"本项目检索了 PubMed 数据库，检索式为：{st.session_state.project['search_query']}。"
+            f"本项目检索了 PubMed 数据库，检索式为：{st.session_state.project['search_query'][:100]}...。"
             f"检索日期为 {st.session_state.project['search_date']}。"
             f"共检索到 {prisma['检索获得文献数']} 篇文献，去重后剩余 {prisma['去重后文献数']} 篇。"
             f"经标题/摘要筛选和全文评估后，最终纳入 {prisma['最终纳入']} 篇研究。"
