@@ -24,6 +24,10 @@ os.makedirs(DATA_DIR, exist_ok=True)
 ENTREZ_EMAIL = os.getenv("ENTREZ_EMAIL", "your_email@example.com")
 Entrez.email = ENTREZ_EMAIL
 
+# ========== AI 配置 ==========
+AI_BASE_URL = "https://api.deepseek.com"
+AI_MODEL = "deepseek-v4-flash"
+
 # ================= Session State 初始化 =================
 if "project" not in st.session_state:
     st.session_state.project = {
