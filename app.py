@@ -1,10 +1,12 @@
 
+
 import os
 import re
 import time
 import json
 import hashlib
 import datetime
+import io
 import pandas as pd
 import streamlit as st
 from Bio import Entrez
@@ -52,6 +54,10 @@ if "meta_data" not in st.session_state:
 
 if "logs" not in st.session_state:
     st.session_state.logs = []
+
+# 被「移除已标记排除」物理删除的论文归档（用于 PRISMA 数字对齐与找回）
+if "archived" not in st.session_state:
+    st.session_state.archived = []
 
 # ================= 工具函数 =================
 
@@ -365,16 +371,56 @@ cat("森林图已生成\\n")
         f.write(script)
     return csv_path, r_path
 
-def generate_prisma_draft(papers: list[dict], screened: list[dict]) -> dict:
+# ---------- Excel 导出辅助 ----------
+def to_excel_bytes(df: pd.DataFrame, sheet_name: str = "结果") -> bytes:
+    """把 DataFrame 写成真正的 xlsx 字节流（内部自带编码，中文不再乱码）。
+    故意不包 try/except：openpyxl 缺失时直接报错，绝不静默降级回 CSV。"""
+    df = df.loc[:, ~df.columns.duplicated()]
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        df.to_excel(writer, index=False, sheet_name=sheet_name)
+        ws = writer.sheets[sheet_name]
+        for idx, col in enumerate(df.columns):
+            try:
+                max_len = int(max(df[col].astype(str).map(len).max(), len(str(col)))) + 2
+            except Exception:
+                max_len = len(str(col)) + 2
+            ws.column_dimensions[ws.cell(row=1, column=idx + 1).column_letter].width = min(max_len, 60)
+    buffer.seek(0)
+    return buffer.getvalue()
+
+XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
+# ---------- PDF 表格解析（结果缓存，避免每次刷新重跑 pdfplumber）----------
+@st.cache_data(show_spinner="正在解析 PDF 表格...")
+def extract_pdf_tables(file_bytes: bytes):
+    import pdfplumber
+    tables = []
+    with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
+        for i, page in enumerate(pdf.pages):
+            for t in page.extract_tables():
+                if t and len(t) > 1:
+                    df_table = pd.DataFrame(t[1:], columns=t[0])
+                    df_table["source_page"] = i + 1
+                    tables.append(df_table)
+    return tables
+
+
+def generate_prisma_draft(papers: list[dict], screened: list[dict], archived: list[dict] | None = None) -> dict:
+    archived = archived or []
     total_retrieved = len(papers)
-    unique_after_dedup = len(screened)
+    # 被物理删除的归档论文仍属于"去重后"的一部分，必须计入，保证删与不删数字都对得上
+    unique_after_dedup = len(screened) + len(archived)
 
     included = sum(1 for s in screened if s.get("final_decision") == "纳入")
-    excluded = sum(1 for s in screened if s.get("final_decision") == "排除")
+    excluded = (
+        sum(1 for s in screened if s.get("final_decision") == "排除")
+        + len(archived)  # 归档的论文全部按"已排除"计
+    )
     pending = sum(1 for s in screened if s.get("final_decision") in ("", "待定", "需人工判断"))
 
     exclude_reasons = {}
-    for s in screened:
+    for s in list(screened) + list(archived):
         reason = s.get("exclude_reason", "") or s.get("ai_decision", "")
         if reason:
             exclude_reasons[reason] = exclude_reasons.get(reason, 0) + 1
@@ -385,6 +431,7 @@ def generate_prisma_draft(papers: list[dict], screened: list[dict]) -> dict:
         "最终纳入": included,
         "最终排除": excluded,
         "待定": pending,
+        "已删除归档": len(archived),
         "排除原因分布": exclude_reasons,
     }
 
@@ -475,12 +522,11 @@ with tab1:
         df = pd.DataFrame(st.session_state.papers)
         st.dataframe(df, use_container_width=True)
 
-        csv_bytes = df.to_csv(index=False, encoding="utf-8-sig").encode("utf-8")
         st.download_button(
-            "下载检索结果 CSV",
-            csv_bytes,
-            file_name="pubmed_results.csv",
-            mime="text/csv",
+            "下载检索结果（Excel）",
+            to_excel_bytes(df, "检索结果"),
+            file_name="pubmed_results.xlsx",
+            mime=XLSX_MIME,
         )
 
 
@@ -542,14 +588,46 @@ with tab2:
         st.subheader("人工复核表")
         st.markdown(
             "AI 决策仅供参考，请逐条确认纳入/排除/待定，并填写排除原因。"
+            "复核表分页显示（每页 20 篇），避免几百篇一次性渲染导致卡顿、刷新回顶。"
         )
 
-        for idx, row in df_screen.iterrows():
-            with st.expander(
-                f"{idx + 1}. {row.get('title', '')[:120]}"
-            ):
+        PAGE_SIZE = 20
+        total_screen = len(st.session_state.screened)
+        total_pages = max(1, (total_screen + PAGE_SIZE - 1) // PAGE_SIZE)
+
+        if "review_page" not in st.session_state:
+            st.session_state.review_page = 0
+        if st.session_state.review_page > total_pages - 1:
+            st.session_state.review_page = total_pages - 1
+        if st.session_state.review_page < 0:
+            st.session_state.review_page = 0
+
+        _pc1, _pc2, _pc3 = st.columns([1, 2, 1])
+        with _pc1:
+            if st.button("◀ 上一页", disabled=(st.session_state.review_page <= 0)):
+                st.session_state.review_page -= 1
+                st.rerun()
+        with _pc2:
+            st.markdown(
+                "<div style='text-align:center;padding-top:8px;'>"
+                f"第 <b>{st.session_state.review_page + 1}</b> / {total_pages} 页"
+                f"（共 {total_screen} 篇）</div>",
+                unsafe_allow_html=True,
+            )
+        with _pc3:
+            if st.button("下一页 ▶", disabled=(st.session_state.review_page >= total_pages - 1)):
+                st.session_state.review_page += 1
+                st.rerun()
+
+        _start = st.session_state.review_page * PAGE_SIZE
+        _end = min(_start + PAGE_SIZE, total_screen)
+        # 用 PMID 作为控件唯一标识：删除论文后行号会平移，PMID 不变，勾选不会错位
+        for idx in range(_start, _end):
+            row = st.session_state.screened[idx]
+            _pmid = str(row.get("pmid", idx))
+            with st.expander(f"{idx + 1}. {str(row.get('title', ''))[:120]}"):
                 st.markdown(f"**标题**：{row.get('title', '')}")
-                st.markdown(f"**摘要**：{row.get('abstract', '')[:600]}")
+                st.markdown(f"**摘要**：{str(row.get('abstract', ''))[:600]}")
                 st.markdown(
                     f"**AI 判断**：{decision_badge_html(row.get('ai_decision', ''))}",
                     unsafe_allow_html=True,
@@ -559,24 +637,51 @@ with tab2:
                 final = st.selectbox(
                     "最终决策",
                     ["", "纳入", "排除", "待定"],
-                    key=f"decision_{idx}",
+                    key=f"decision_pmid_{_pmid}",
                 )
                 exclude_reason = st.text_input(
                     "排除原因",
                     value=row.get("exclude_reason", ""),
-                    key=f"exclude_{idx}",
+                    key=f"exclude_pmid_{_pmid}",
                 )
 
                 st.session_state.screened[idx]["final_decision"] = final
                 st.session_state.screened[idx]["exclude_reason"] = exclude_reason
 
+        # ---- 把已标记「排除」的论文物理删除并归档 ----
+        _n_marked_exc = sum(
+            1 for s in st.session_state.screened if s.get("final_decision") == "排除"
+        )
+        _n_archived = len(st.session_state.archived)
+        _rc1, _rc2 = st.columns([3, 1])
+        with _rc1:
+            st.markdown(
+                f"当前标记为 **排除 {_n_marked_exc} 篇**；"
+                f"已删除归档 **{_n_archived} 篇**。"
+                "删除后即从筛选结果、Excel 导出与 PRISMA「最终纳入」中消失，"
+                "但仍计入 PRISMA「最终排除」，数字仍对得上。"
+            )
+        with _rc2:
+            if st.button("移除已标记排除的论文", disabled=(_n_marked_exc == 0), type="secondary"):
+                _removed = [
+                    s for s in st.session_state.screened
+                    if s.get("final_decision") == "排除"
+                ]
+                st.session_state.archived.extend(_removed)
+                st.session_state.screened = [
+                    s for s in st.session_state.screened
+                    if s.get("final_decision") != "排除"
+                ]
+                add_log("移除排除论文", f"删除并归档 {len(_removed)} 篇，剩余 {len(st.session_state.screened)} 篇")
+                st.success(f"已移除并归档 {len(_removed)} 篇排除论文。")
+                st.rerun()
+
         df_final = pd.DataFrame(st.session_state.screened)
-        csv_bytes = df_final.to_csv(index=False, encoding="utf-8-sig").encode("utf-8")
         st.download_button(
-            "下载筛选结果 CSV",
-            csv_bytes,
-            file_name="screened_results.csv",
-            mime="text/csv",
+            "下载筛选结果（Excel）",
+            to_excel_bytes(df_final, "筛选结果"),
+            file_name="screened_results.xlsx",
+            mime=XLSX_MIME,
         )
 
 
@@ -592,39 +697,37 @@ with tab3:
     uploaded = st.file_uploader("上传 meta_data.csv", type=["csv"])
 
     if uploaded:
-        df_meta = pd.read_csv(uploaded)
-        st.dataframe(df_meta, use_container_width=True)
-        st.session_state.meta_data = df_meta
-        add_log("数据提取", f"上传 meta_data.csv，共 {len(df_meta)} 行")
+        _fid = f"{uploaded.name}:{uploaded.size}"
+        if st.session_state.get("_meta_fid") != _fid:
+            df_meta = pd.read_csv(uploaded)
+            st.session_state.meta_data = df_meta
+            st.session_state["_meta_fid"] = _fid
+            add_log("数据提取", f"上传 meta_data.csv，共 {len(df_meta)} 行")
+        if st.session_state.meta_data is not None:
+            st.dataframe(st.session_state.meta_data, use_container_width=True)
 
     st.subheader("PDF 表格提取")
     pdf_file = st.file_uploader("上传文献 PDF", type=["pdf"])
 
     if pdf_file:
+        _pid = f"{pdf_file.name}:{pdf_file.size}"
         try:
-            import pdfplumber
-            import io
-
-            tables = []
-            with pdfplumber.open(io.BytesIO(pdf_file.read())) as pdf:
-                for i, page in enumerate(pdf.pages):
-                    page_tables = page.extract_tables()
-                    for t in page_tables:
-                        if t and len(t) > 1:
-                            df_table = pd.DataFrame(t[1:], columns=t[0])
-                            df_table["source_page"] = i + 1
-                            tables.append(df_table)
-
-            if tables:
-                st.success(f"共提取到 {len(tables)} 个表格")
-                for i, t in enumerate(tables):
-                    st.markdown(f"**表格 {i + 1}**")
-                    st.dataframe(t, use_container_width=True)
-                add_log("PDF 表格提取", f"提取到 {len(tables)} 个表格")
-            else:
-                st.warning("未提取到表格，请检查 PDF 是否为可解析版本。")
+            # 命中缓存则不重跑 pdfplumber（最重的隐藏卡顿源）
+            tables = extract_pdf_tables(pdf_file.getvalue())
         except Exception as e:
             st.error(f"PDF 解析失败：{e}")
+            tables = None
+
+        if tables:
+            st.success(f"共提取到 {len(tables)} 个表格")
+            for i, t in enumerate(tables):
+                st.markdown(f"**表格 {i + 1}**")
+                st.dataframe(t, use_container_width=True)
+            if st.session_state.get("_pdf_log_fid") != _pid:
+                add_log("PDF 表格提取", f"提取到 {len(tables)} 个表格")
+                st.session_state["_pdf_log_fid"] = _pid
+        elif tables is not None:
+            st.warning("未提取到表格，请检查 PDF 是否为可解析版本。")
 
 
 # ---------- 4. 统计复现 ----------
@@ -632,7 +735,16 @@ with tab4:
     st.header("生成 R Meta 分析脚本")
 
     if st.session_state.meta_data is not None:
-        csv_path, r_path = generate_r_script(st.session_state.meta_data)
+        # 数据没变就不重复生成、不重复记日志
+        _dfh = hashlib.md5(
+            st.session_state.meta_data.to_csv(index=False).encode("utf-8")
+        ).hexdigest()
+        if st.session_state.get("_r_gen_hash") != _dfh:
+            csv_path, r_path = generate_r_script(st.session_state.meta_data)
+            st.session_state["_r_gen_hash"] = _dfh
+            st.session_state["_r_paths"] = (csv_path, r_path)
+            add_log("统计复现", "已生成 R 脚本和 meta_data.csv")
+        csv_path, r_path = st.session_state["_r_paths"]
 
         st.success("已生成 R 脚本和数据文件")
         st.markdown(f"数据文件：`{csv_path}`")
@@ -645,8 +757,6 @@ with tab4:
             "请在 RStudio 中安装 `meta` 包，然后运行该脚本生成森林图。"
             "若纳入研究数量足够，可进一步补充漏斗图、敏感性分析和亚组分析。"
         )
-
-        add_log("统计复现", "已生成 R 脚本和 meta_data.csv")
     else:
         st.warning("请先在「数据提取」页面上传 meta_data.csv")
 
@@ -656,7 +766,11 @@ with tab5:
     st.header("PRISMA 流程图草稿")
 
     if st.session_state.papers and st.session_state.screened:
-        prisma = generate_prisma_draft(st.session_state.papers, st.session_state.screened)
+        prisma = generate_prisma_draft(
+            st.session_state.papers,
+            st.session_state.screened,
+            st.session_state.archived,
+        )
         st.json(prisma, expanded=False)
 
         st.markdown("### 方法学段落草稿")
