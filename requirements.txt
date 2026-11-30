@@ -3,3 +3,4 @@ pandas
 biopython
 openai
 pdfplumber
+openpyxl
