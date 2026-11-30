@@ -1,3 +1,4 @@
+
 import os
 import re
 import time
@@ -54,6 +55,62 @@ if "logs" not in st.session_state:
 
 # ================= 工具函数 =================
 
+# ---------- 颜色区分（纳入/质疑/排除）相关 ----------
+def decision_label(v: str) -> str:
+    """把 AI/复核决策统一成「纳入 / 排除 / 质疑」三色标签。"""
+    v = str(v)
+    if "纳入" in v:
+        return "🟢 纳入"
+    if "排除" in v:
+        return "🔴 排除"
+    if ("判断" in v) or ("质疑" in v) or ("待定" in v):
+        return "🟡 质疑"
+    return "⚪ 未判定"
+
+def decision_css(v: str) -> str:
+    """返回单元格背景 CSS（绿=纳入，红=排除，黄=质疑）。"""
+    v = str(v)
+    if "纳入" in v:
+        return "background-color:#d4edda;color:#155724;font-weight:600;"
+    if "排除" in v:
+        return "background-color:#f8d7da;color:#721c3f;font-weight:600;"
+    if ("判断" in v) or ("质疑" in v) or ("待定" in v):
+        return "background-color:#fff3cd;color:#856404;font-weight:600;"
+    return "background-color:#f1f3f5;color:#495057;"
+
+def decision_badge_html(v: str) -> str:
+    """返回带底色的 HTML 徽章，用于复核卡片。"""
+    style = decision_css(v) or "background-color:#f1f3f5;color:#495057;"
+    label = decision_label(v)
+    return (
+        f'<span style="{style}padding:2px 12px;border-radius:12px;'
+        f'display:inline-block;font-size:0.9rem;">{label}</span>'
+    )
+
+# ---------- NCBI / 网络请求 限流指数退避重试 ----------
+def entrez_request(func, max_retries: int = 5, base_sleep: float = 1.0, **kwargs):
+    """对 Entrez.esearch/efetch 等调用做封装：
+    命中 429 / 限流 / 超时 / 连接错误时按指数退避自动重试。"""
+    last_err = None
+    for attempt in range(max_retries):
+        try:
+            return func(**kwargs)
+        except Exception as e:
+            last_err = e
+            msg = str(e).lower()
+            is_rate = any(k in msg for k in
+                          ["429", "too many", "rate limit", "ratelimit", "speed limit", "retry-after"])
+            is_transient = any(k in msg for k in
+                               ["timed out", "timeout", "connection", "temporarily", "reset"])
+            if attempt < max_retries - 1 and (is_rate or is_transient):
+                wait = base_sleep * (2 ** attempt)
+                st.warning(f"NCBI 接口{'限流' if is_rate else '暂时不可用'}，{wait:.0f} 秒后自动重试（第 {attempt + 1}/{max_retries} 次）...")
+                time.sleep(wait)
+                continue
+            raise
+    raise last_err
+
+
 def add_log(action: str, detail: str = ""):
     entry = {
         "time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -85,14 +142,23 @@ def deduplicate(papers: list[dict]) -> list[dict]:
         unique.append(p)
     return unique
 
-def search_pubmed(query: str, max_results: int = 200) -> list[dict]:
+def search_pubmed(query: str, max_results: int = 200, api_key: str = "") -> list[dict]:
+    """检索 PubMed，支持 NCBI API Key；内置 429/限流 指数退避重试。"""
+    # NCBI 限速：无 API Key 约 3 次/秒，有 API Key 约 10 次/秒
+    req_interval = 0.11 if api_key else 0.34
+    common = {}
+    if api_key:
+        common["api_key"] = api_key
+
     try:
-        handle = Entrez.esearch(
+        handle = entrez_request(
+            Entrez.esearch,
             db="pubmed",
             term=query,
             retmax=min(max_results, 10000),
             usehistory="y",
             sort="relevance",
+            **common,
         )
         results = Entrez.read(handle)
         handle.close()
@@ -104,7 +170,8 @@ def search_pubmed(query: str, max_results: int = 200) -> list[dict]:
         batch_size = 500
         papers = []
         for start in range(0, min(total, max_results), batch_size):
-            handle = Entrez.efetch(
+            handle = entrez_request(
+                Entrez.efetch,
                 db="pubmed",
                 rettype="abstract",
                 retmode="xml",
@@ -112,6 +179,7 @@ def search_pubmed(query: str, max_results: int = 200) -> list[dict]:
                 retmax=batch_size,
                 webenv=webenv,
                 query_key=query_key,
+                **common,
             )
             records = Entrez.read(handle)
             handle.close()
@@ -166,31 +234,47 @@ def search_pubmed(query: str, max_results: int = 200) -> list[dict]:
                         "final_decision": "",
                     }
                 )
-            time.sleep(0.3)
+            time.sleep(req_interval)
 
         return papers
     except Exception as e:
         st.error(f"PubMed 检索失败：{e}")
         return []
 
-def call_ai_api(api_key: str, prompt: str, model: str = "deepseek-chat", base_url: str = "https://api.deepseek.com/v1"):
-    """通用 AI 调用函数，支持 DeepSeek 和兼容 OpenAI 格式的模型"""
-    try:
-        client = OpenAI(api_key=api_key, base_url=base_url)
-        resp = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": "你是一个专业的医学科研助手，擅长系统评价和 Meta 分析。请严格按照用户要求的 JSON 格式输出。"},
-                {"role": "user", "content": prompt}
-            ],
-            temperature=0.2,
-            response_format={"type": "json_object"} # 强制输出 JSON
-        )
-        content = resp.choices[0].message.content
-        return json.loads(content)
-    except Exception as e:
-        st.error(f"AI 调用失败: {str(e)}")
+def call_ai_api(api_key: str, prompt: str, model: str = "deepseek-chat",
+                base_url: str = "https://api.deepseek.com/v1", max_retries: int = 4):
+    """通用 AI 调用函数，支持 DeepSeek 和兼容 OpenAI 格式的模型；内置 429/限流 指数退避重试。"""
+    if not api_key:
         return None
+
+    last_err = None
+    for attempt in range(max_retries):
+        try:
+            client = OpenAI(api_key=api_key, base_url=base_url)
+            resp = client.chat.completions.create(
+                model=model,
+                messages=[
+                    {"role": "system", "content": "你是一个专业的医学科研助手，擅长系统评价和 Meta 分析。请严格按照用户要求的 JSON 格式输出。"},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.2,
+                response_format={"type": "json_object"}  # 强制输出 JSON
+            )
+            content = resp.choices[0].message.content
+            return json.loads(content)
+        except Exception as e:
+            last_err = e
+            msg = str(e).lower()
+            is_rate = any(k in msg for k in ["429", "rate limit", "ratelimit", "too many", "quota", "retry-after"])
+            if attempt < max_retries - 1:
+                wait = (2 ** attempt) * 2  # 2s, 4s, 8s ...
+                if is_rate:
+                    st.warning(f"AI 接口限流，{wait} 秒后自动重试（第 {attempt + 1}/{max_retries} 次）...")
+                time.sleep(wait)
+                continue
+
+    st.error(f"AI 调用失败: {str(last_err)}")
+    return None
 
 def ai_split_topic(api_key: str, topic: str):
     """AI 智能拆题：输入题目，返回 PICO、纳排标准、检索式"""
@@ -313,6 +397,13 @@ with st.sidebar:
     st.markdown("### 🔑 API 配置")
     api_key = st.text_input("DeepSeek / OpenAI API Key", type="password", help="请输入你的 API Key，不会保存到服务器")
     st.caption("推荐使用 DeepSeek，性价比高。Key 仅用于本次会话。")
+
+    ncbi_api_key = st.text_input(
+        "NCBI API Key（可选）",
+        value=os.getenv("NCBI_API_KEY", ""),
+        type="password",
+        help="强烈建议填写。无 Key 时 PubMed 接口限速约 3 次/秒；有 Key 可提升至 10 次/秒，并配合自动限流重试。申请地址：https://www.ncbi.nlm.nih.gov/account/settings/",
+    )
     
     # --- AI 拆题助手 ---
     st.markdown("---")
@@ -371,7 +462,7 @@ with tab1:
 
     if st.button("开始检索"):
         with st.spinner("正在检索 PubMed..."):
-            papers = search_pubmed(query, max_results=max_results)
+            papers = search_pubmed(query, max_results=max_results, api_key=ncbi_api_key)
             unique_papers = deduplicate(papers)
             st.session_state.papers = papers
             st.session_state.screened = unique_papers
@@ -418,6 +509,36 @@ with tab2:
     if st.session_state.screened:
         df_screen = pd.DataFrame(st.session_state.screened)
 
+        # 颜色区分：AI 初筛结果（纳入=绿 / 排除=红 / 质疑=黄）
+        st.subheader("AI 初筛结果颜色区分")
+        st.caption("🟢 绿色＝建议纳入　　🔴 红色＝建议排除　　🟡 黄色＝需人工判断/质疑")
+
+        if "ai_decision" in df_screen.columns:
+            _color_cols = ["title", "ai_decision", "decision_reason"]
+            _preview = df_screen[[c for c in _color_cols if c in df_screen.columns]].copy()
+            if "title" in _preview.columns:
+                _preview.insert(0, "编号", range(1, len(_preview) + 1))
+                _preview["title"] = _preview["title"].astype(str).str.slice(0, 60)
+            _styled = _preview.style.apply(
+                lambda col: [decision_css(v) for v in col],
+                subset=["ai_decision"],
+            )
+            st.dataframe(_styled, use_container_width=True, hide_index=True)
+
+            # 三色数量看板
+            _vals = df_screen["ai_decision"].astype(str)
+            _n_inc = int(_vals.str.contains("纳入").sum())
+            _n_exc = int(_vals.str.contains("排除").sum())
+            _n_unk = int((_vals.str.contains("判断") | _vals.str.contains("质疑") | _vals.str.contains("待定")).sum())
+            _n_none = int((_vals.str.len() == 0).sum())
+            _c1, _c2, _c3, _c4 = st.columns(4)
+            _c1.metric("🟢 建议纳入", _n_inc)
+            _c2.metric("🔴 建议排除", _n_exc)
+            _c3.metric("🟡 需人工判断", _n_unk)
+            _c4.metric("⚪ 未判定", _n_none)
+            st.progress((_n_inc + _n_exc + _n_unk) / max(len(df_screen), 1))
+
+
         st.subheader("人工复核表")
         st.markdown(
             "AI 决策仅供参考，请逐条确认纳入/排除/待定，并填写排除原因。"
@@ -429,7 +550,10 @@ with tab2:
             ):
                 st.markdown(f"**标题**：{row.get('title', '')}")
                 st.markdown(f"**摘要**：{row.get('abstract', '')[:600]}")
-                st.markdown(f"**AI 判断**：{row.get('ai_decision', '')}")
+                st.markdown(
+                    f"**AI 判断**：{decision_badge_html(row.get('ai_decision', ''))}",
+                    unsafe_allow_html=True,
+                )
                 st.markdown(f"**AI 理由**：{row.get('decision_reason', '')}")
 
                 final = st.selectbox(
