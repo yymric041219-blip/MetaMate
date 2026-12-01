@@ -1,3 +1,4 @@
+
 import os
 import re
 import time
@@ -662,9 +663,13 @@ with tab2:
                 )
                 st.markdown(f"**AI 理由**：{row.get('decision_reason', '')}")
 
+                _opts = ["", "纳入", "排除", "待定"]
+                _saved = row.get("final_decision", "") or ""
+                _sel_idx = _opts.index(_saved) if _saved in _opts else 0
                 final = st.selectbox(
                     "最终决策",
-                    ["", "纳入", "排除", "待定"],
+                    _opts,
+                    index=_sel_idx,
                     key=f"decision_pmid_{_pmid}",
                 )
                 exclude_reason = st.text_input(
