@@ -1,5 +1,3 @@
-
-
 import os
 import re
 import time
@@ -149,7 +147,7 @@ def deduplicate(papers: list[dict]) -> list[dict]:
     return unique
 
 def search_pubmed(query: str, max_results: int = 200, api_key: str = "") -> list[dict]:
-    """检索 PubMed，支持 NCBI API Key；内置 429/限流 指数退避重试。"""
+    """检索 PubMed，支持 NCBI API Key；内置 429/限流 指数退避重试；分批拉取确保稳定性。"""
     # NCBI 限速：无 API Key 约 3 次/秒，有 API Key 约 10 次/秒
     req_interval = 0.11 if api_key else 0.34
     common = {}
@@ -157,11 +155,12 @@ def search_pubmed(query: str, max_results: int = 200, api_key: str = "") -> list
         common["api_key"] = api_key
 
     try:
+        # 第一步：esearch 获取 PMID 列表和 WebEnv
         handle = entrez_request(
             Entrez.esearch,
             db="pubmed",
             term=query,
-            retmax=min(max_results, 10000),
+            retmax=min(max_results, 10000),  # 最多取 10000，但受 max_results 限制
             usehistory="y",
             sort="relevance",
             **common,
@@ -169,20 +168,35 @@ def search_pubmed(query: str, max_results: int = 200, api_key: str = "") -> list
         results = Entrez.read(handle)
         handle.close()
 
-        total = int(results["Count"])
+        total_available = int(results["Count"])
+        target_count = min(total_available, max_results)
         webenv = results["WebEnv"]
         query_key = results["QueryKey"]
 
-        batch_size = 500
+        st.info(f"PubMed 命中 {total_available} 篇，计划拉取前 {target_count} 篇...")
+
+        # 第二步：efetch 分批拉取详情
+        batch_size = 100  # 减小批次，避免超时和限流
         papers = []
-        for start in range(0, min(total, max_results), batch_size):
+        
+        # 计算总批次数，用于进度条
+        total_batches = max(1, (target_count + batch_size - 1) // batch_size)
+        
+        progress_bar = st.progress(0)
+        status_text = st.empty()
+
+        for i, start in enumerate(range(0, target_count, batch_size)):
+            current_batch_size = min(batch_size, target_count - start)
+            
+            status_text.text(f"正在拉取第 {i+1}/{total_batches} 批文献 ({start+1}-{start+current_batch_size})...")
+            
             handle = entrez_request(
                 Entrez.efetch,
                 db="pubmed",
                 rettype="abstract",
                 retmode="xml",
                 retstart=start,
-                retmax=batch_size,
+                retmax=current_batch_size,  # 最后一批可能不足 batch_size
                 webenv=webenv,
                 query_key=query_key,
                 **common,
@@ -190,6 +204,7 @@ def search_pubmed(query: str, max_results: int = 200, api_key: str = "") -> list
             records = Entrez.read(handle)
             handle.close()
 
+            batch_papers = []
             for article in records.get("PubmedArticle", []):
                 pmid = article["MedlineCitation"]["PMID"]
                 art = article["MedlineCitation"]["Article"]
@@ -223,7 +238,7 @@ def search_pubmed(query: str, max_results: int = 200, api_key: str = "") -> list
                         doi = str(d)
                         break
 
-                papers.append(
+                batch_papers.append(
                     {
                         "pmid": str(pmid),
                         "title": str(title).strip(),
@@ -240,9 +255,22 @@ def search_pubmed(query: str, max_results: int = 200, api_key: str = "") -> list
                         "final_decision": "",
                     }
                 )
-            time.sleep(req_interval)
+            
+            papers.extend(batch_papers)
+            
+            # 更新进度条
+            progress_bar.progress(min(1.0, (i + 1) / total_batches))
+            
+            # 每批之间休息，避免限流
+            if i < total_batches - 1:
+                time.sleep(req_interval)
 
+        status_text.empty()
+        progress_bar.empty()
+        
+        st.success(f"成功拉取 {len(papers)} 篇文献详情。")
         return papers
+
     except Exception as e:
         st.error(f"PubMed 检索失败：{e}")
         return []
@@ -557,7 +585,7 @@ with tab2:
 
         # 颜色区分：AI 初筛结果（纳入=绿 / 排除=红 / 质疑=黄）
         st.subheader("AI 初筛结果颜色区分")
-        st.caption("🟢 绿色＝建议纳入　　🔴 红色＝建议排除　　🟡 黄色＝需人工判断/质疑")
+        st.caption("🟢 绿色＝建议纳入  🔴 红色＝建议排除  🟡 黄色＝需人工判断/质疑")
 
         if "ai_decision" in df_screen.columns:
             _color_cols = ["title", "ai_decision", "decision_reason"]
