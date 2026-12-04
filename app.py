@@ -2363,19 +2363,33 @@ if STEP == 7:
         if not _frames:
             st.info("未找到文献库数据。")
         else:
-            lib = pd.concat(_frames, ignore_index=True, sort=False)
-            # 统一列名
-            _rename = {"category": "topic", "group": "方向"}
-            lib = lib.rename(columns=_rename)
-            if "方向" not in lib.columns:
-                lib["方向"] = ""
-            for _col in ("title", "journal", "year", "doi", "pmid", "cited", "topic"):
-                if _col not in lib.columns:
-                    lib[_col] = ""
+            _norm = []
+            for _f in _frames:
+                _d = _f.copy()
+                # 两个数据源列名不同，统一到同一套；逐列映射避免同名覆盖
+                _map = {}
+                if "category" in _d.columns and "topic" not in _d.columns:
+                    _map["category"] = "topic"
+                if "group" in _d.columns:
+                    _map["group"] = "方向"
+                if _map:
+                    _d = _d.rename(columns=_map)
+                keep = [c for c in ("方向", "topic", "title", "journal", "year",
+                                    "cited", "doi", "pmid") if c in _d.columns]
+                _d = _d[keep]
+                for c in ("方向", "topic", "title", "journal", "year", "cited",
+                          "doi", "pmid"):
+                    if c not in _d.columns:
+                        _d[c] = "" if c != "cited" else 0
+                _norm.append(_d)
+            lib = pd.concat(_norm, ignore_index=True, sort=False)
             lib["cited"] = pd.to_numeric(lib["cited"], errors="coerce").fillna(0).astype(int)
-            # 去重
+            # 去重：优先 PMID，其次 DOI，最后题名
             lib["_k"] = lib["pmid"].astype(str).str.strip()
-            lib.loc[lib["_k"] == "", "_k"] = lib["title"].astype(str).str.lower()
+            lib.loc[lib["_k"].isin(["", "nan"]), "_k"] = \
+                lib["doi"].astype(str).str.strip().str.lower()
+            lib.loc[lib["_k"].isin(["", "nan"]), "_k"] = \
+                lib["title"].astype(str).str.lower()
             lib = lib.drop_duplicates("_k").drop(columns=["_k"])
             lib = lib.sort_values("cited", ascending=False)
 
