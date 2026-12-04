@@ -125,18 +125,23 @@ streamlit run app.py
 ## 七、项目结构
 
 ```
-app.py                      Streamlit 主界面（7 个页签）
+app.py                      Streamlit 主界面（8 个页签）
 metamate/
   stats.py                  统计引擎：分布函数、τ² 估计、合并、敏感性、偏倚检验
   effects.py                效应量换算：二分类/连续/单组率/相关/HR/剂量反应/诊断双变量
   quality.py                RoB 2、ROBINS-I、NOS、QUADAS-2、AMSTAR 2、GRADE
   figures.py                SVG 图表（森林图、漏斗图、PRISMA、交通灯）与报告文本
   searching.py              PubMed / Europe PMC 检索、去重、PRISMA-S 留痕
+  importers.py              多格式导入：RefWorks/RIS/EndNote/NBIB/BibTeX/CSL-JSON/知网表格
+  workspace.py              会话隔离、私有工作区、项目存档与打包导出
   aiassist.py               AI 拆题、预筛、一致性检验、PRISMA 自检
   xlsx.py                   零依赖 xlsx 导出（无 openpyxl 时自动回落）
 methodology_literature.csv  方法学文献索引（PubMed 检索所得元数据）
 app_v1_backup.py            改造前的旧版本，可回退
 ```
+
+页签顺序：① 检索与去重 → ② 外部文献导入 → ③ 文献筛选 → ④ 数据与效应量 →
+⑤ 统计合成 → ⑥ 偏倚与 GRADE → ⑦ 报告与存档 → ⑧ 方法学参考
 
 ## 八、数值校验
 
