@@ -204,13 +204,126 @@ with st.sidebar:
 
 
 # ================= 主界面 =================
-st.title(f"📂 {st.session_state.project['name']}")
-st.caption("检索 → 去重 → 双人筛选 → 数据提取 → 统计合成 → 偏倚与分级 → 报告")
+st.session_state.setdefault("step_idx", 0)
+STEP = int(st.session_state.step_idx)
+if not (0 <= STEP < 8):
+    STEP = 0
+    st.session_state.step_idx = 0
 
-TABS = st.tabs([
-    "① 检索与去重", "② 外部文献导入", "③ 文献筛选", "④ 数据与效应量",
-    "⑤ 统计合成", "⑥ 偏倚与 GRADE", "⑦ 报告与存档", "⑧ 方法学参考",
-])
+
+# 步骤导航：一次只渲染当前步骤，减少认知负担，也避免一次执行 8 个页签拖慢响应
+STEPS = [
+    ("检索与去重", "获取文献"),
+    ("外部文献导入", "获取文献"),
+    ("文献筛选", "题录筛选"),
+    ("数据与效应量", "录入数据"),
+    ("统计合成", "合并分析"),
+    ("偏倚与 GRADE", "质量评价"),
+    ("报告与存档", "成文交付"),
+    ("方法学参考", "辅助资料"),
+]
+
+
+def _step_done(i: int) -> bool:
+    """判断某步骤是否已完成，用于导航打勾与进度条。"""
+    ss = st.session_state
+    if i == 0:
+        return bool(ss.get("papers"))
+    if i == 1:
+        return bool(ss.get("import_reports"))
+    if i == 2:
+        return any(p.get("final_decision") for p in (ss.get("screened") or []))
+    if i == 3:
+        return ss.get("meta_data") is not None or ss.get("dta_data") is not None
+    if i == 4:
+        return bool(ss.get("_res")) or bool(ss.get("_dta_result"))
+    if i == 5:
+        return bool(ss.get("_grade")) or bool(ss.get("_rob_summary"))
+    if i == 6:
+        return bool(ss.get("_report_html"))
+    return False
+
+
+def _goto(i: int) -> None:
+    st.session_state.step_idx = max(0, min(len(STEPS) - 1, i))
+    st.rerun()
+
+
+def _next_hint(cur: int, text: str, target: int | None = None) -> None:
+    """在步骤末尾给出「下一步」出口，避免用户不知道往哪走。"""
+    st.markdown("---")
+    c1, c2 = st.columns([3, 1])
+    with c1:
+        st.caption("下一步：" + text)
+    with c2:
+        tgt = cur + 1 if target is None else target
+        if 0 <= tgt < len(STEPS):
+            if st.button("继续 →", key=f"next_{cur}", width="stretch"):
+                _goto(tgt)
+
+
+# 项目标题 + 全局进度
+_hdr1, _hdr2 = st.columns([3, 2])
+with _hdr1:
+    st.title(st.session_state.project.get("name") or "新建 Meta 分析项目")
+with _hdr2:
+    _done_n = sum(1 for _i in range(7) if _step_done(_i))
+    st.markdown(
+        f"<div style='text-align:right;padding-top:16px;color:#6b7280;font-size:13px'>"
+        f"项目进度　<b style='color:#2563eb;font-size:20px'>{_done_n}</b>/7 步</div>",
+        unsafe_allow_html=True)
+    st.progress(_done_n / 7)
+
+# 步骤导航条
+st.markdown("""
+<style>
+.mm-nav{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 14px}
+.mm-step{flex:1;min-width:104px;border:1px solid #e5e7eb;border-radius:10px;
+ padding:8px 10px;font-size:12.5px;line-height:1.5;background:#fbfcfd}
+.mm-step .no{font-weight:700;color:#9ca3af;margin-right:3px}
+.mm-step .nm{color:#374151;font-weight:600}
+.mm-step .grp{color:#9ca3af;font-size:11px}
+.mm-step.done{background:#ecfdf5;border-color:#6ee7b7}
+.mm-step.done .no{color:#059669}
+.mm-step.cur{background:#eff6ff;border-color:#3b82f6;box-shadow:0 0 0 2px #dbeafe}
+.mm-step.cur .no{color:#2563eb}
+</style>
+""", unsafe_allow_html=True)
+
+_chips = []
+for _i, (_nm, _grp) in enumerate(STEPS):
+    _cls = "mm-step"
+    if _i == STEP:
+        _cls += " cur"
+    elif _step_done(_i):
+        _cls += " done"
+    _mark = "✓" if (_step_done(_i) and _i != STEP) else f"{_i + 1}"
+    _chips.append(
+        f"<div class='{_cls}'><span class='no'>{_mark}</span>"
+        f"<span class='nm'>{_nm}</span><br><span class='grp'>{_grp}</span></div>")
+st.markdown(f"<div class='mm-nav'>{''.join(_chips)}</div>", unsafe_allow_html=True)
+
+# 步骤切换
+# 说明：不用 st.rerun()（渲染中调用会跳过后续步骤代码），
+# 也不用带 index 回填的 selectbox（会把刚写入的值冲掉）。
+# 改为：可点击的步骤按钮，点击后修改 step_idx，本次跑完由自然重跑生效。
+_nav = st.columns([1, 6.2, 1])
+with _nav[0]:
+    if st.button("← 上一步", disabled=(STEP == 0), width="stretch", key="prev_step"):
+        st.session_state.step_idx = max(0, STEP - 1)
+with _nav[1]:
+    _step_cols = st.columns(len(STEPS))
+    for _i, ((_nm, _grp), _col) in enumerate(zip(STEPS, _step_cols)):
+        _lbl = ("✓ " if (_step_done(_i) and _i != STEP) else f"{_i + 1} ") + _nm
+        _type = "primary" if _i == STEP else "secondary"
+        if _col.button(_lbl, key=f"jump_{_i}", width="stretch", type=_type,
+                       help=f"{_grp}：点击跳到这一步"):
+            st.session_state.step_idx = _i
+with _nav[2]:
+    if st.button("下一步 →", disabled=(STEP == len(STEPS) - 1), width="stretch",
+                 key="next_step"):
+        st.session_state.step_idx = min(len(STEPS) - 1, STEP + 1)
+
 
 # 进度回调：只用函数内局部变量，不设模块级可变全局（多用户并行时全局会被串写）
 
@@ -359,7 +472,7 @@ if (nrow(dat) >= 4) print(cumul(res))   # 累积 Meta 分析
 # =============================================================================
 # ① 检索与去重
 # =============================================================================
-with TABS[0]:
+if STEP == 0:
     st.header("检索策略与去重")
 
     col_a, col_b = st.columns([3, 2])
@@ -487,15 +600,18 @@ with TABS[0]:
         st.download_button("下载检索结果（Excel）",
                            xlsx_io.dataframe_to_xlsx(flat, "检索结果"),
                            file_name="检索结果.xlsx", mime=xlsx_io.XLSX_MIME)
+
     else:
         st.info("尚未检索。填写检索式后点击「检索 PubMed」，"
                 "或先在侧边栏用 AI 拆题自动生成检索式。")
+
+    _next_hint(0, "检索结果会自动去重并进入筛选池；其他数据库的文献可在「外部文献导入」补充。", 1)
 
 
 # =============================================================================
 # ② 外部文献导入
 # =============================================================================
-with TABS[1]:
+if STEP == 1:
     st.header("从其他数据库批量导入")
 
     st.markdown(
@@ -621,11 +737,13 @@ with TABS[1]:
                 width="stretch", height=300, hide_index=True)
             st.caption("这些记录已进入统一去重池，可在「③ 文献筛选」中一起做 AI 预筛。")
 
+    _next_hint(1, "导入并去重后，进入「文献筛选」做 AI 预筛与人工复核。", 2)
+
 
 # =============================================================================
 # ③ 文献筛选
 # =============================================================================
-with TABS[2]:
+if STEP == 2:
     st.header("AI 预筛 + 人工复核")
 
     inc = st.session_state.project.get("inclusion", "")
@@ -815,11 +933,13 @@ with TABS[2]:
     else:
         st.info("请先在「① 检索与去重」检索，或在「② 外部文献导入」导入其他数据库的文献")
 
+    _next_hint(2, "筛选完成后，把纳入研究的效应量录入「数据与效应量」。", 3)
+
 
 # =============================================================================
 # ④ 数据与效应量
 # =============================================================================
-with TABS[3]:
+if STEP == 3:
     st.header("数据录入与效应量计算")
 
     KIND = st.selectbox("分析形式", [
@@ -1055,11 +1175,13 @@ with TABS[3]:
             except Exception as e:
                 st.error(f"PDF 解析失败：{e}")
 
+    _next_hint(3, "数据就绪后，进入「统计合成」运行主分析。", 4)
+
 
 # =============================================================================
 # ⑤ 统计合成
 # =============================================================================
-with TABS[4]:
+if STEP == 4:
     st.header("统计合成")
 
     if st.session_state.meta_data is None and st.session_state.dta_data is None:
@@ -1328,11 +1450,13 @@ with TABS[4]:
                     st.download_button("下载 R 脚本", r_script.encode("utf-8"),
                                        file_name="meta_analysis.R", mime="text/plain")
 
+    _next_hint(4, "合并完成后，建议接着做偏倚检验与 GRADE 分级。", 5)
+
 
 # =============================================================================
 # ⑥ 偏倚与 GRADE
 # =============================================================================
-with TABS[5]:
+if STEP == 5:
     st.header("偏倚风险评价与证据确定性分级")
 
     sub1, sub2 = st.tabs(["偏倚风险（RoB 2 / ROBINS-I / NOS / QUADAS-2）",
@@ -1450,11 +1574,13 @@ with TABS[5]:
         gc2.write(grade["explanation"])
         st.info(figures.grade_sentence(grade))
 
+    _next_hint(5, "完成偏倚与 GRADE 评价后，进入「报告与存档」生成流程图与成文段落。", 6)
+
 
 # =============================================================================
 # ⑦ 报告与存档
 # =============================================================================
-with TABS[6]:
+if STEP == 6:
     st.header("报告、流程图与导出")
 
     # ---- PRISMA 计数 ----
@@ -1652,6 +1778,8 @@ with TABS[6]:
 「打包当前项目」，不要依赖页面不刷新。
 """)
 
+
+    _next_hint(6, "完成后可继续查看方法学参考，或打包项目存档带走进度。", 7)
     st.caption(f"临时目录占用：{workspace.workspace_stats()['count']} 个会话，"
                f"约 {workspace.workspace_stats()['size_mb']} MB（超期自动清理）")
 
@@ -1660,7 +1788,7 @@ with TABS[6]:
 # =============================================================================
 # ⑧ 方法学参考
 # =============================================================================
-with TABS[7]:
+if STEP == 7:
     st.header("方法学参考与自查")
 
     st.subheader("支持的证据合成形式")
