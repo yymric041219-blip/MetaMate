@@ -32,8 +32,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from metamate import (aiassist, effects, figures, importers, quality, searching,
-                      stats, workspace)
+from metamate import (aiassist, effects, figures, fulltext, fulltext_search,
+                      importers, quality, searching, stats, workspace)
 from metamate import xlsx as xlsx_io
 
 # ================= 页面配置 =================
@@ -117,6 +117,13 @@ def fmt(x, nd: int = 3) -> str:
         return f"{float(x):.{nd}f}"
     except Exception:
         return str(x)
+
+
+def _norm_doi_key(doi) -> str:
+    """DOI 归一化，用于把全文与题录对齐。"""
+    s = str(doi or "").strip().lower()
+    s = re.sub(r"^(https?://(dx\.)?doi\.org/|doi:\s*)", "", s)
+    return s.strip().rstrip(".")
 
 
 # ================= 侧边栏 =================
@@ -204,17 +211,11 @@ with st.sidebar:
 
 
 # ================= 主界面 =================
-st.session_state.setdefault("step_idx", 0)
-STEP = int(st.session_state.step_idx)
-if not (0 <= STEP < 8):
-    STEP = 0
-    st.session_state.step_idx = 0
-
-
-# 步骤导航：一次只渲染当前步骤，减少认知负担，也避免一次执行 8 个页签拖慢响应
+# 步骤导航：一次只渲染当前步骤，减少认知负担，也避免一次执行所有页签拖慢响应
 STEPS = [
     ("检索与去重", "获取文献"),
     ("外部文献导入", "获取文献"),
+    ("全文获取", "全文与 CAJ"),
     ("文献筛选", "题录筛选"),
     ("数据与效应量", "录入数据"),
     ("统计合成", "合并分析"),
@@ -222,6 +223,13 @@ STEPS = [
     ("报告与存档", "成文交付"),
     ("方法学参考", "辅助资料"),
 ]
+
+# 当前步骤（必须在 STEPS 定义之后才能做边界检查）
+st.session_state.setdefault("step_idx", 0)
+STEP = int(st.session_state.step_idx)
+if not (0 <= STEP < len(STEPS)):
+    STEP = 0
+    st.session_state.step_idx = 0
 
 
 def _step_done(i: int) -> bool:
@@ -232,14 +240,16 @@ def _step_done(i: int) -> bool:
     if i == 1:
         return bool(ss.get("import_reports"))
     if i == 2:
-        return any(p.get("final_decision") for p in (ss.get("screened") or []))
+        return bool(ss.get("_fulltext") or ss.get("_ft_search"))
     if i == 3:
-        return ss.get("meta_data") is not None or ss.get("dta_data") is not None
+        return any(p.get("final_decision") for p in (ss.get("screened") or []))
     if i == 4:
-        return bool(ss.get("_res")) or bool(ss.get("_dta_result"))
+        return ss.get("meta_data") is not None or ss.get("dta_data") is not None
     if i == 5:
-        return bool(ss.get("_grade")) or bool(ss.get("_rob_summary"))
+        return bool(ss.get("_res")) or bool(ss.get("_dta_result"))
     if i == 6:
+        return bool(ss.get("_grade")) or bool(ss.get("_rob_summary"))
+    if i == 7:
         return bool(ss.get("_report_html"))
     return False
 
@@ -267,12 +277,12 @@ _hdr1, _hdr2 = st.columns([3, 2])
 with _hdr1:
     st.title(st.session_state.project.get("name") or "新建 Meta 分析项目")
 with _hdr2:
-    _done_n = sum(1 for _i in range(7) if _step_done(_i))
+    _done_n = sum(1 for _i in range(len(STEPS)) if _step_done(_i))
     st.markdown(
         f"<div style='text-align:right;padding-top:16px;color:#6b7280;font-size:13px'>"
-        f"项目进度　<b style='color:#2563eb;font-size:20px'>{_done_n}</b>/7 步</div>",
+        f"项目进度　<b style='color:#2563eb;font-size:20px'>{_done_n}</b>/{len(STEPS)} 步</div>",
         unsafe_allow_html=True)
-    st.progress(_done_n / 7)
+    st.progress(_done_n / max(len(STEPS), 1))
 
 # 步骤导航条
 st.markdown("""
@@ -737,17 +747,194 @@ if STEP == 1:
                 width="stretch", height=300, hide_index=True)
             st.caption("这些记录已进入统一去重池，可在「③ 文献筛选」中一起做 AI 预筛。")
 
-    _next_hint(1, "导入并去重后，进入「文献筛选」做 AI 预筛与人工复核。", 2)
+    _next_hint(1, "导入并去重后，进入「全文获取」补齐可用的 PDF 或 CAJ，再做筛选。", 2)
 
 
 # =============================================================================
-# ③ 文献筛选
+# ③ 全文获取
 # =============================================================================
 if STEP == 2:
+    st.header("全文获取：自主搜寻 + PDF / CAJ 解析")
+
+    st.markdown(
+        "有两种方式拿到全文：**自动搜寻**（从开放获取渠道定位并下载）与"
+        "**上传解析**（你自己下载的 PDF / CAJ）。全文比摘要的信息量大得多，"
+        "能显著提升 AI 筛选与数据提取的准确性。"
+    )
+
+    ft_tabs = st.tabs(["🔍 自主搜寻开放获取全文", "📎 上传 PDF / CAJ 解析"])
+
+    # ---------------- 自主搜寻 ----------------
+    with ft_tabs[0]:
+        st.markdown(
+            "按 DOI / PMID / PMCID 依次查询 **PMC → Europe PMC → Unpaywall → "
+            "Semantic Scholar → 预印本平台**，只取合法的开放获取副本。"
+        )
+        st.info(
+            "**说明**：知网 / 万方 / 维普没有公开的开放获取接口，程序不会也无法绕过订阅限制。"
+            "中文文献请从机构渠道下载后用右侧「上传 PDF / CAJ」补入——CAJ 已支持解析。",
+            icon="ℹ️",
+        )
+
+        cand = st.session_state.screened or st.session_state.papers
+        c1, c2, c3 = st.columns([1.2, 1.2, 1.6])
+        with c1:
+            ft_limit = st.number_input("本次搜寻上限（篇）", 1, 200, 20,
+                                       help="外部接口有速率限制，建议分批进行")
+        with c2:
+            ft_mail = st.text_input("联系邮箱（Unpaywall 要求）",
+                                    value=entrez_email)
+        with c3:
+            st.caption(f"候选文献 {len(cand)} 篇。"
+                       "只有带 DOI/PMID/PMCID 的记录能被自动定位。")
+
+        if st.button("开始自动搜寻", type="primary"):
+            if not cand:
+                st.warning("请先在第 1 或第 2 步获取文献记录")
+            else:
+                bar = st.progress(0.0)
+                txt = st.empty()
+
+                def _cb(frac, text):
+                    bar.progress(min(1.0, max(0.0, frac)))
+                    txt.text(text)
+
+                with st.spinner("正在向开放获取来源查询…"):
+                    out = fulltext_search.locate_batch(
+                        cand, email=ft_mail, limit=int(ft_limit),
+                        progress=_cb)
+                bar.empty()
+                txt.empty()
+                st.session_state["_ft_search"] = out
+                add_log("全文自主搜寻",
+                        f"尝试 {out['attempted']} 篇，找到 {out['found']} 篇")
+                st.success(f"完成：{out['found']}/{out['attempted']} 篇找到全文")
+
+        ft = st.session_state.get("_ft_search")
+        if ft:
+            st.markdown("#### 搜寻结果")
+            rows = [{
+                "题名": (r["title"] or "")[:60],
+                "是否找到": "✅ 是" if r["found"] else "— 否",
+                "来源": r["source"] or "",
+                "已取字符数": r["chars"],
+                "PDF 链接": r["pdf_url"][:70] if r["pdf_url"] else "",
+            } for r in ft["results"]]
+            st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True,
+                         height=min(400, 40 + 32 * len(rows)))
+
+            got = [r for r in ft["results"] if r["found"]]
+            if got:
+                st.markdown(f"#### 已获取全文（{len(got)} 篇）")
+                for i, r in enumerate(got[:20]):
+                    with st.expander(f"{i+1}. {(r['title'] or '')[:70]}　[{r['source']}]"):
+                        if r["chars"]:
+                            st.caption(f"正文 {r['chars']} 字")
+                            st.text((r["text"] or "")[:1500])
+                        else:
+                            st.caption("已下载 PDF，可在下方一键解析")
+                        if r["pdf_url"]:
+                            st.markdown(f"原文地址：{r['pdf_url']}")
+
+                if st.button("将已下载的 PDF 解析为正文"):
+                    parsed_n, fail_n = 0, 0
+                    store = st.session_state.setdefault("_fulltext", {})
+                    for r in got:
+                        raw = r.get("pdf_bytes") or b""
+                        if not raw:
+                            continue
+                        fr = fulltext.parse_document(raw, "auto.pdf")
+                        if fr["ok"]:
+                            store[r["doi"] or r["title"]] = {
+                                "text": fr["text"], "source": r["source"],
+                                "format": fr["format"], "chars": fr["chars"],
+                            }
+                            parsed_n += 1
+                        else:
+                            fail_n += 1
+                    st.success(f"解析成功 {parsed_n} 篇"
+                               + (f"，失败 {fail_n} 篇" if fail_n else ""))
+                    add_log("解析自动下载的全文", f"成功 {parsed_n}，失败 {fail_n}")
+
+            no_id = [r for r in ft["results"] if not r["found"]]
+            if no_id:
+                with st.expander(f"未找到全文的 {len(no_id)} 篇及原因"):
+                    for r in no_id[:30]:
+                        st.markdown(f"**{(r['title'] or '')[:60]}**")
+                        for t in r.get("tried", []):
+                            st.caption(f"· {t['来源']}：{t['结果']}")
+                        for w in r.get("warnings", []):
+                            st.caption(f"· {w}")
+
+    # ---------------- 上传解析 ----------------
+    with ft_tabs[1]:
+        st.markdown("支持 **PDF** 与 **CAJ**（知网）。格式按文件内容自动判断，扩展名写错也能识别。")
+        st.caption("CAJ 是知网私有格式，若解析不完整，请在 CAJViewer 中「另存为 PDF」后重新上传，"
+                   "识别质量最高。")
+
+        up_ft = st.file_uploader("上传全文（可多选）", type=["pdf", "caj"],
+                                 accept_multiple_files=True, key="ft_upload")
+        if up_ft:
+            if st.button("解析全部上传文件", type="primary"):
+                store = st.session_state.setdefault("_fulltext", {})
+                ok_n, bad_n = 0, 0
+                for f in up_ft:
+                    res = fulltext.parse_document(f.getvalue(), f.name)
+                    if res["ok"]:
+                        key = f.name
+                        store[key] = {
+                            "text": res["text"], "format": res["format"],
+                            "chars": res["chars"], "source": "手动上传",
+                            "meta": res.get("meta", {}),
+                        }
+                        ok_n += 1
+                    else:
+                        bad_n += 1
+                    with st.container():
+                        st.markdown(f"**{f.name}** — "
+                                    f"识别为 {res['format'].upper()}，{res['chars']} 字"
+                                    + ("（疑似扫描版）" if res.get("scanned") else ""))
+                        for w in res["warnings"]:
+                            st.warning(w)
+                        if res["ok"]:
+                            meta = res.get("meta", {})
+                            if meta.get("title_guess"):
+                                st.caption(f"题名猜测：{meta['title_guess']}")
+                            with st.expander("预览正文前 1200 字"):
+                                st.text(res["text"][:1200])
+                        st.markdown("---")
+                st.success(f"解析完成：成功 {ok_n} 个，失败 {bad_n} 个")
+                add_log("上传全文解析", f"{len(up_ft)} 个文件，成功 {ok_n}")
+
+        store = st.session_state.get("_fulltext") or {}
+        if store:
+            st.markdown(f"### 已就绪的全文（{len(store)} 份）")
+            st.dataframe(pd.DataFrame([{
+                "来源文件": k,
+                "格式": v.get("format", "").upper(),
+                "字数": v.get("chars", 0),
+                "渠道": v.get("source", ""),
+            } for k, v in store.items()]), width="stretch", hide_index=True)
+            st.caption("这些全文会在下一步「文献筛选」中作为 AI 判断的依据，"
+                       "优先于摘要使用。")
+
+    _next_hint(2, "全文就绪后，进入「文献筛选」——有全文的文献会按全文判断，更准确。", 3)
+
+
+# =============================================================================
+# ④ 文献筛选
+# =============================================================================
+if STEP == 3:
     st.header("AI 预筛 + 人工复核")
 
     inc = st.session_state.project.get("inclusion", "")
     exc = st.session_state.project.get("exclusion", "")
+
+    # 有全文的记录：把全文片段作为筛选依据（比摘要信息量大得多）
+    _ft_store = st.session_state.get("_fulltext") or {}
+    if _ft_store:
+        st.info(f"已就绪 {len(_ft_store)} 份全文。有全文的文献将按全文判断，"
+                "其余按摘要判断。", icon="📄")
 
     if st.button("开始 AI 预筛", type="primary"):
         if not st.session_state.screened:
@@ -762,13 +949,29 @@ if STEP == 2:
                 bar.progress(min(1.0, max(0.0, frac)))
                 txt.text(text)
 
+            # 为每条记录挂上可用的全文片段
+            prepared = []
+            for rec in st.session_state.screened:
+                item = dict(rec)
+                key_hit = None
+                for k in (_norm_doi_key(rec.get("doi", "")), rec.get("title", "")):
+                    if k and k in _ft_store:
+                        key_hit = k
+                        break
+                if key_hit:
+                    item["fulltext_excerpt"] = fulltext.screening_excerpt(
+                        _ft_store[key_hit].get("text", ""), limit=3500)
+                prepared.append(item)
+
             st.session_state.screened = aiassist.screen_batch(
-                api_key, st.session_state.screened, inc, exc,
+                api_key, prepared, inc, exc,
                 model=ai_model, base_url=ai_base, progress=cb)
             bar.empty()
             txt.empty()
-            add_log("AI 预筛", f"共 {len(st.session_state.screened)} 篇")
-            st.success("预筛完成")
+            n_full = sum(1 for p in prepared if p.get("fulltext_excerpt"))
+            add_log("AI 预筛",
+                    f"共 {len(st.session_state.screened)} 篇，其中 {n_full} 篇基于全文")
+            st.success(f"预筛完成（{n_full} 篇基于全文判断）")
             st.rerun()
 
     if st.session_state.screened:
@@ -933,13 +1136,13 @@ if STEP == 2:
     else:
         st.info("请先在「① 检索与去重」检索，或在「② 外部文献导入」导入其他数据库的文献")
 
-    _next_hint(2, "筛选完成后，把纳入研究的效应量录入「数据与效应量」。", 3)
+    _next_hint(3, "筛选完成后，把纳入研究的效应量录入「数据与效应量」。", 4)
 
 
 # =============================================================================
-# ④ 数据与效应量
+# ⑤ 数据与效应量
 # =============================================================================
-if STEP == 3:
+if STEP == 4:
     st.header("数据录入与效应量计算")
 
     KIND = st.selectbox("分析形式", [
@@ -1179,9 +1382,9 @@ if STEP == 3:
 
 
 # =============================================================================
-# ⑤ 统计合成
+# ⑥ 统计合成
 # =============================================================================
-if STEP == 4:
+if STEP == 5:
     st.header("统计合成")
 
     if st.session_state.meta_data is None and st.session_state.dta_data is None:
@@ -1454,9 +1657,9 @@ if STEP == 4:
 
 
 # =============================================================================
-# ⑥ 偏倚与 GRADE
+# ⑦ 偏倚与 GRADE
 # =============================================================================
-if STEP == 5:
+if STEP == 6:
     st.header("偏倚风险评价与证据确定性分级")
 
     sub1, sub2 = st.tabs(["偏倚风险（RoB 2 / ROBINS-I / NOS / QUADAS-2）",
@@ -1578,9 +1781,9 @@ if STEP == 5:
 
 
 # =============================================================================
-# ⑦ 报告与存档
+# ⑧ 报告与存档
 # =============================================================================
-if STEP == 6:
+if STEP == 7:
     st.header("报告、流程图与导出")
 
     # ---- PRISMA 计数 ----
@@ -1786,9 +1989,9 @@ if STEP == 6:
 
 
 # =============================================================================
-# ⑧ 方法学参考
+# ⑨ 方法学参考
 # =============================================================================
-if STEP == 7:
+if STEP == 8:
     st.header("方法学参考与自查")
 
     st.subheader("支持的证据合成形式")

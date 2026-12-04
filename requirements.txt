@@ -5,6 +5,10 @@ biopython>=1.81
 openai>=1.0
 pdfplumber>=0.10
 
+# PDF 备用解析器（pdfplumber 提取失败时回退，可提升扫描版/复杂排版 PDF 的识别率）
+# 未安装时程序仍可运行，只是少一层回退
+pypdf>=4.0
+
 # 可选：openpyxl 仅影响 Excel 导出的样式丰富度。
 # 未安装时程序会自动使用内置的零依赖 xlsx 写出器，导出功能不受影响。
 # openpyxl>=3.1

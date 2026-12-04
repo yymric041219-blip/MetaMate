@@ -139,10 +139,26 @@ def screen_one(
     base_url: str = "https://api.deepseek.com",
     abstract_chars: int = 1600,
 ) -> dict:
-    """单篇文献三分类预筛，返回 decision / reason / 命中的纳排条目。"""
+    """单篇文献三分类预筛，返回 decision / reason / 命中的纳排条目。
+
+若记录带 ``fulltext_excerpt``（已获取的全文片段），优先用全文判断——
+全文包含研究设计、样本量、结局定义等关键信息，判断质量显著高于摘要。
+"""
     title = str(paper.get("title", ""))[:300]
     abstract = str(paper.get("abstract", ""))[:abstract_chars]
+    fulltext_excerpt = str(paper.get("fulltext_excerpt", "") or "")[:3600]
     pub_types = str(paper.get("pub_types", ""))
+
+    if fulltext_excerpt.strip():
+        basis = f"全文片段（节选，供判断研究设计与结局）：\n{fulltext_excerpt}"
+        basis_note = "4. 已提供全文片段，请依据其中的方法学与结局信息判断，不要只看题名。"
+    elif abstract.strip():
+        basis = f"摘要：{abstract}"
+        basis_note = "4. 仅有摘要，请依据摘要判断，信息不足时倾向「需人工判断」。"
+    else:
+        basis = "摘要：（无摘要，且未获取全文）"
+        basis_note = "4. 无摘要也无全文，只能依据题名与出版类型判断，且倾向输出「需人工判断」。"
+
     prompt = f"""纳入标准：
 {inclusion}
 
@@ -152,12 +168,13 @@ def screen_one(
 待筛文献：
 题名：{title}
 出版类型：{pub_types}
-摘要：{abstract or "（无摘要）"}
+{basis}
 
 判断这篇文献是否可能符合纳入标准。注意：
-1. 无摘要时只能依据题名与出版类型判断，且倾向输出"需人工判断"；
-2. 不要依据期刊名或作者判断质量；
-3. 叙述性综述、动物实验、个案报告通常应排除，但需说明依据。
+1. 不要依据期刊名或作者判断质量；
+2. 叙述性综述、动物实验、个案报告通常应排除，但需说明依据；
+3. 若全文片段显示研究设计与纳入标准不符，即使题名相符也应排除并说明。
+{basis_note}
 
 严格返回 JSON：
 {{

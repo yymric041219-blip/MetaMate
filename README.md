@@ -85,7 +85,40 @@ streamlit run app.py
 > 提示：知网表格导出默认**不带摘要**，AI 只能凭题名判断。要发挥 AI 筛选能力，
 > 务必选 **RefWorks** 格式导出。
 
-## 四、多人并行使用与数据隔离
+## 四、全文获取（PDF / CAJ）
+
+摘要的信息量有限，很多研究设计与结局细节只在全文里。这一步提供两种方式补齐全文：
+
+**自主搜寻（开放获取）**
+
+按 DOI / PMID / PMCID 依次查询 **PMC 全文 XML → Europe PMC → Unpaywall → Semantic Scholar → 预印本平台**，自动下载并把 PDF 解析成正文。
+
+- 只取**合法的开放获取副本**，不绕过付费墙、不模拟登录、不抓取需要订阅授权的资源
+- 拿到的 PMC XML 直接是纯文本，质量最高；PDF 则走下面的解析器
+- 每个来源的尝试结果都会列出来（成功/失败原因），不隐瞒失败
+- 抓取做安全校验：拒绝内网地址与云元数据服务，防止 SSRF
+
+**上传解析**
+
+| 格式 | 解析方式 | 说明 |
+| --- | --- | --- |
+| **PDF** | pdfplumber 优先，pypdf 回退 | 扫描版会明确提示需要 OCR，不假装成功 |
+| **CAJ** | 内嵌 PDF 提取 → 文本片段扫描 → zlib 解压扫描 | 知网私有格式，尽力提取并如实报告完整度 |
+
+CAJ 几点实情：
+
+- CAJ 是知网私有加密容器，**没有公开规范**，纯 Python 无法保证完整解析
+- 若 CAJ 内部嵌的是 PDF（部分版本如此），可以完整提取，正文质量等同 PDF
+- 只能提取到文字片段时会明确标注「可能不完整」
+- 都失败时会告诉你用 **CAJViewer 另存为 PDF** 再上传——这是最可靠的做法
+
+解析时做了这些处理：中文/英文断行重组、编码自适应（UTF-8/GBK）、
+去乱码校验（用常用字比例判断编码是否解错）。
+
+**全文的作用**：进入筛选步骤后，有全文的文献会自动用全文片段判断纳排，
+其余用摘要。AI 提示词里也明确要求依据全文的研究设计与结局判断。
+
+## 五、多人并行使用与数据隔离
 
 平台本身就是多用户架构，下面这些是刻意为并行使用做的处理：
 
@@ -99,12 +132,12 @@ streamlit run app.py
 
 **进度保存**
 
-页面刷新会释放会话数据，所以提供两种留存方式（「⑦ 报告与存档」页）：
+页面刷新会释放会话数据，所以提供两种留存方式（「⑧ 报告与存档」步）：
 
 - **项目存档**：单个 `project.json`，含全部环节数据，下次导入即可接着做
 - **项目包**：ZIP，含 `project.json` + 各环节 CSV，适合交给合作者
 
-## 五、报告合规
+## 六、报告合规
 
 - **PRISMA 2020 流程图**：SVG 矢量输出，可直接插入论文，计数规则闭合（去重后 = 纳入 + 排除 + 待定）
 - **PRISMA-S 检索留痕**：记录每个数据库的检索式、日期、命中数与去重明细
@@ -113,7 +146,7 @@ streamlit run app.py
 - **完整 HTML 报告**：自包含单文件，图表内嵌，可直接打印或转 PDF
 - **R 复现脚本**：与界面设置一一对应（metafor 主、meta 交叉验证）
 
-## 六、AI 的使用边界
+## 七、AI 的使用边界
 
 这一层是刻意收窄的，因为循证医学对可追溯性的要求高于自动化程度：
 
@@ -122,10 +155,10 @@ streamlit run app.py
 3. **可量化可靠性**。提供双次独立调用的 Cohen's κ 检验，用一致性数据说明"AI 预筛能否真的省时间"。
 4. **可留痕**。记录模型名、提示词版本与每条的判断依据。
 
-## 七、项目结构
+## 八、项目结构
 
 ```
-app.py                      Streamlit 主界面（8 个页签）
+app.py                      Streamlit 主界面（9 个步骤）
 metamate/
   stats.py                  统计引擎：分布函数、τ² 估计、合并、敏感性、偏倚检验
   effects.py                效应量换算：二分类/连续/单组率/相关/HR/剂量反应/诊断双变量
@@ -134,16 +167,18 @@ metamate/
   searching.py              PubMed / Europe PMC 检索、去重、PRISMA-S 留痕
   importers.py              多格式导入：RefWorks/RIS/EndNote/NBIB/BibTeX/CSL-JSON/知网表格
   workspace.py              会话隔离、私有工作区、项目存档与打包导出
+  fulltext.py               全文解析：PDF（pdfplumber/pypdf 双层）与 CAJ（内嵌PDF/文本/zlib）
+  fulltext_search.py        自主搜寻开放获取全文：PMC / Europe PMC / Unpaywall / SS / 预印本
   aiassist.py               AI 拆题、预筛、一致性检验、PRISMA 自检
   xlsx.py                   零依赖 xlsx 导出（无 openpyxl 时自动回落）
 methodology_literature.csv  方法学文献索引（PubMed 检索所得元数据）
 app_v1_backup.py            改造前的旧版本，可回退
 ```
 
-页签顺序：① 检索与去重 → ② 外部文献导入 → ③ 文献筛选 → ④ 数据与效应量 →
-⑤ 统计合成 → ⑥ 偏倚与 GRADE → ⑦ 报告与存档 → ⑧ 方法学参考
+步骤顺序：① 检索与去重 → ② 外部文献导入 → ③ 全文获取 → ④ 文献筛选 →
+⑤ 数据与效应量 → ⑥ 统计合成 → ⑦ 偏倚与 GRADE → ⑧ 报告与存档 → ⑨ 方法学参考
 
-## 八、数值校验
+## 九、数值校验
 
 统计引擎以公开基准做过核对，而非仅凭"能跑通"：
 
@@ -152,7 +187,7 @@ app_v1_backup.py            改造前的旧版本，可回退
 - Egger 检验在 BCG 数据上 t = −2.27、P = 0.044，方向与 R `meta::metabias` 一致
 - 双变量诊断模型：高判别力数据 AUC ≈ 0.93，无判别力数据 AUC = 0.5
 
-## 九、方法学依据（节选）
+## 十、方法学依据（节选）
 
 - Page MJ, et al. The PRISMA 2020 statement. *BMJ* 2021;372:n71.
 - Higgins JPT, et al. *Cochrane Handbook for Systematic Reviews of Interventions*, v6.
@@ -165,9 +200,9 @@ app_v1_backup.py            改造前的旧版本，可回退
 - Guyatt GH, et al. GRADE guidelines.
 - Rethlefsen ML, et al. PRISMA-S. *Syst Rev* 2021.
 
-完整索引见 `methodology_literature.csv`（299 条，含 DOI 与 PMID，可在「⑦ 方法学参考」页查阅）。
+完整索引见 `methodology_literature.csv`（299 条，含 DOI 与 PMID，可在「⑨ 方法学参考」步查阅）。
 
-## 十、已知边界
+## 十一、已知边界
 
 - 网状 Meta 仅实现 Bucher 间接比较与一致性检验；完整的贝叶斯网状模型需在 R（gemtc / netmeta）中完成。
 - 剂量反应实现线性的两步法；非线性（限制性立方样条）需用 R `dosresmeta`。
