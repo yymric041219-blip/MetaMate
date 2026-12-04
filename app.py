@@ -127,88 +127,145 @@ def _norm_doi_key(doi) -> str:
     return s.strip().rstrip(".")
 
 
+# ================= 全局样式 =================
+# 统一视觉：收敛配色、间距与层级，减少 emoji 与边框造成的杂乱
+st.markdown("""
+<style>
+:root {
+  --mm-ink:#16202b; --mm-ink2:#42536a; --mm-muted:#8494a6;
+  --mm-line:#e4e9f0; --mm-accent:#1a6fd4; --mm-soft:#f5f8fc;
+}
+/* 收紧默认留白，让内容更紧凑 */
+.block-container { padding-top: 2.2rem; padding-bottom: 3rem; max-width: 1280px; }
+h1 { font-size: 1.72rem !important; letter-spacing: -.01em; }
+h2 { font-size: 1.28rem !important; font-weight: 650 !important; letter-spacing: -.005em; }
+h3 { font-size: 1.02rem !important; font-weight: 620 !important; color: var(--mm-ink2); }
+/* 侧边栏更安静 */
+section[data-testid="stSidebar"] { background: #fbfcfe; border-right: 1px solid var(--mm-line); }
+section[data-testid="stSidebar"] .block-container { padding-top: 1.2rem; }
+section[data-testid="stSidebar"] h3 {
+  font-size: .82rem !important; letter-spacing: .04em; color: var(--mm-muted);
+  text-transform: none; margin: .2rem 0 .4rem;
+}
+/* 按钮更轻 */
+.stButton > button { border-radius: 8px; font-weight: 550; }
+/* 指标卡 */
+div[data-testid="stMetricValue"] { font-size: 1.42rem !important; font-weight: 660; }
+div[data-testid="stMetricLabel"] { font-size: .78rem !important; color: var(--mm-muted); }
+/* 分隔线更淡 */
+hr { margin: 1.1rem 0 !important; border-color: var(--mm-line) !important; }
+/* 提示框收窄 */
+div[data-testid="stAlert"] { border-radius: 8px; padding: .7rem .9rem; }
+</style>
+""", unsafe_allow_html=True)
+
+
 # ================= 侧边栏 =================
+# 只放全局配置；项目级设置收进折叠区，避免一屏塞满控件
 with st.sidebar:
-    st.title("MetaMate 🧪")
-    st.caption("系统评价与 Meta 分析工作台 · v2.0")
+    st.markdown(
+        "<div style='display:flex;align-items:baseline;gap:8px;margin-bottom:2px'>"
+        "<span style='font-size:1.24rem;font-weight:700;color:#16202b'>MetaMate</span>"
+        "<span style='font-size:.72rem;color:#8494a6'>系统评价工作台</span></div>",
+        unsafe_allow_html=True)
 
-    st.markdown("### 🔑 API 配置")
-    api_key = st.text_input("AI API Key", type="password",
-                            help="用于 AI 拆题与预筛；不填也能完成全部统计与报告功能")
-    ai_model = st.text_input("模型名", value=AI_MODEL)
-    ai_base = st.text_input("API Base URL", value=AI_BASE_URL)
-    ncbi_key = st.text_input("NCBI API Key（可选）", value=os.getenv("NCBI_API_KEY", ""),
-                             type="password",
-                             help="填写后 PubMed 限速从 3 次/秒提升到 10 次/秒")
-    entrez_email = st.text_input("联系邮箱（NCBI 要求）",
-                                 value=os.getenv("ENTREZ_EMAIL", "user@example.com"))
+    # ---- 连接配置（最常用，默认展开）----
+    with st.expander("连接配置", expanded=True):
+        st.session_state.setdefault("_api_key", "")
+        st.session_state.setdefault("_ai_model", AI_MODEL)
+        st.session_state.setdefault("_ai_base", AI_BASE_URL)
+        st.session_state.setdefault("_ncbi_key", os.getenv("NCBI_API_KEY", ""))
+        st.session_state.setdefault("_entrez_email", os.getenv("ENTREZ_EMAIL", ""))
 
-    st.markdown("---")
-    st.markdown("### ✨ AI 拆题")
-    review_type = st.selectbox("系统评价类型", [
-        "干预性系统评价", "观察性（暴露-结局）", "诊断准确性", "预后/预测模型",
-        "患病率/单组率", "剂量反应", "网状 Meta 分析", "伞状综述（Overview）",
-        "质性证据综合", "动物实验（SYRCLE）",
-    ], index=0)
-    framework = st.selectbox("问题框架", list(aiassist.FRAMEWORKS.keys()), index=0)
-    topic = st.text_input("研究题目", placeholder="例如：他汀对老年人主要心血管事件的预防")
-    if st.button("一键拆解题目", type="primary", width="stretch"):
-        if not api_key:
-            st.warning("请先填写 AI API Key")
-        elif not topic.strip():
-            st.warning("请输入研究题目")
-        else:
-            with st.spinner("AI 正在拆解…"):
-                r = aiassist.split_topic(api_key, topic, framework=framework,
-                                         review_type=review_type, model=ai_model, base_url=ai_base)
-            if r:
-                pj = st.session_state.project
-                pj["name"] = topic
-                pj["review_type"] = review_type
-                pj["framework"] = framework
-                pj["pico"] = "\n".join(f"{k}: {r.get(k,'')}" for k in ("P", "I", "C", "O", "S")
-                                       if r.get(k))
-                inc = r.get("inclusion", [])
-                exc = r.get("exclusion", [])
-                pj["inclusion"] = "\n".join(inc) if isinstance(inc, list) else str(inc)
-                pj["exclusion"] = "\n".join(exc) if isinstance(exc, list) else str(exc)
-                pj["search_query"] = r.get("pubmed_query", "") or r.get("search_query", "")
-                pj["embase_query"] = r.get("embase_query", "")
-                pj["mesh_terms"] = r.get("mesh_terms", [])
-                pj["search_caveats"] = r.get("search_caveats", "")
-                pj["protocol_notes"] = r.get("protocol_notes", "")
-                add_log("AI 拆题", f"{topic[:40]}（{review_type}）")
-                st.success("拆解完成，已填入项目设置")
-                st.rerun()
+        st.text_input("AI API Key", type="password", key="_api_key",
+                      help="用于 AI 拆题与预筛。不填也能完成全部统计与报告")
+        with st.expander("模型与检索参数", expanded=False):
+            st.text_input("模型名", key="_ai_model")
+            st.text_input("API Base URL", key="_ai_base")
+            st.text_input("NCBI API Key（可选）", type="password", key="_ncbi_key")
+            st.text_input("联系邮箱（NCBI / Unpaywall 要求）", key="_entrez_email")
+
+    # 统一从会话状态取值：折叠不影响
+    api_key = st.session_state.get("_api_key", "")
+    ai_model = st.session_state.get("_ai_model", AI_MODEL)
+    ai_base = st.session_state.get("_ai_base", AI_BASE_URL)
+    ncbi_key = st.session_state.get("_ncbi_key", "")
+    entrez_email = st.session_state.get("_entrez_email", "")
+
+    # ---- AI 拆题 ----
+    with st.expander("AI 拆题", expanded=False):
+        review_type = st.selectbox("系统评价类型", [
+            "干预性系统评价", "观察性（暴露-结局）", "诊断准确性", "预后/预测模型",
+            "患病率/单组率", "剂量反应", "网状 Meta 分析", "伞状综述（Overview）",
+            "质性证据综合", "动物实验（SYRCLE）",
+        ], index=0)
+        framework = st.selectbox("问题框架", list(aiassist.FRAMEWORKS.keys()), index=0)
+        topic = st.text_input("研究题目", placeholder="他汀对老年人心血管事件的预防")
+        if st.button("拆解题目", type="primary", width="stretch", key="split_topic_btn"):
+            if not api_key:
+                st.warning("需要 AI API Key")
+            elif not topic.strip():
+                st.warning("请输入研究题目")
             else:
-                st.error("拆解失败，请检查 API Key 与模型名")
+                with st.spinner("拆解中…"):
+                    r = aiassist.split_topic(api_key, topic, framework=framework,
+                                             review_type=review_type,
+                                             model=ai_model, base_url=ai_base)
+                if r:
+                    pj = st.session_state.project
+                    pj["name"] = topic
+                    pj["review_type"] = review_type
+                    pj["framework"] = framework
+                    pj["pico"] = "\n".join(
+                        f"{k}: {r.get(k, '')}" for k in ("P", "I", "C", "O", "S") if r.get(k))
+                    inc, exc = r.get("inclusion", []), r.get("exclusion", [])
+                    pj["inclusion"] = "\n".join(inc) if isinstance(inc, list) else str(inc)
+                    pj["exclusion"] = "\n".join(exc) if isinstance(exc, list) else str(exc)
+                    pj["search_query"] = r.get("pubmed_query", "")
+                    pj["embase_query"] = r.get("embase_query", "")
+                    pj["mesh_terms"] = r.get("mesh_terms", [])
+                    pj["search_caveats"] = r.get("search_caveats", "")
+                    pj["protocol_notes"] = r.get("protocol_notes", "")
+                    add_log("AI 拆题", f"{topic[:40]}（{review_type}）")
+                    st.toast("已填入项目设置")
+                    st.rerun()
+                else:
+                    st.error("拆解失败，请检查 Key 与模型名")
 
-    st.markdown("---")
-    st.markdown("### 📝 项目设置")
+    # ---- 项目设置（折叠：内容多但不常改）----
     pj = st.session_state.project
-    pj["name"] = st.text_input("项目名称", value=pj.get("name") or "新建 Meta 分析项目")
-    pj["pico"] = st.text_area("PICO / 研究问题", value=pj.get("pico", ""), height=110)
-    pj["inclusion"] = st.text_area("纳入标准", value=pj.get("inclusion", ""), height=90)
-    pj["exclusion"] = st.text_area("排除标准", value=pj.get("exclusion", ""), height=90)
-    with st.expander("注册与合规信息（PRISMA 24–26 条）"):
-        pj["registration"] = st.text_input("注册号（PROSPERO 等）", value=pj.get("registration", ""))
-        pj["rob_tool"] = st.selectbox("偏倚风险工具", [
-            "", "RoB 2", "ROBINS-I", "NOS", "QUADAS-2", "SYRCLE", "AMSTAR 2",
-        ], index=0 if not pj.get("rob_tool") else
-            (["", "RoB 2", "ROBINS-I", "NOS", "QUADAS-2", "SYRCLE", "AMSTAR 2"].index(pj["rob_tool"])
-             if pj.get("rob_tool") in ["", "RoB 2", "ROBINS-I", "NOS", "QUADAS-2", "SYRCLE", "AMSTAR 2"]
-             else 0))
-        pj["screening_method"] = st.text_input("筛选方式说明（如：AI 预筛 + 双人独立复核）",
-                                               value=pj.get("screening_method", ""))
-        pj["double_extraction"] = st.text_input("数据提取方式", value=pj.get("double_extraction", ""))
+    with st.expander("项目设置", expanded=not bool(pj.get("name"))):
+        pj["name"] = st.text_input("项目名称", value=pj.get("name") or "新建 Meta 分析项目")
+        pj["pico"] = st.text_area("PICO / 研究问题", value=pj.get("pico", ""), height=88)
+        pj["inclusion"] = st.text_area("纳入标准", value=pj.get("inclusion", ""), height=76)
+        pj["exclusion"] = st.text_area("排除标准", value=pj.get("exclusion", ""), height=76)
+
+    with st.expander("注册与合规（PRISMA 24–26）", expanded=False):
+        pj["registration"] = st.text_input("注册号（PROSPERO 等）",
+                                           value=pj.get("registration", ""))
+        _tools = ["", "RoB 2", "ROBINS-I", "NOS", "QUADAS-2", "SYRCLE", "AMSTAR 2"]
+        pj["rob_tool"] = st.selectbox(
+            "偏倚风险工具", _tools,
+            index=_tools.index(pj["rob_tool"]) if pj.get("rob_tool") in _tools else 0)
+        pj["screening_method"] = st.text_input("筛选方式说明",
+                                               value=pj.get("screening_method", ""),
+                                               placeholder="AI 预筛 + 双人独立复核")
+        pj["double_extraction"] = st.text_input("数据提取方式",
+                                                value=pj.get("double_extraction", ""))
         pj["funding"] = st.text_input("资金来源", value=pj.get("funding", ""))
         pj["coi"] = st.text_input("利益冲突声明", value=pj.get("coi", ""))
 
-    st.markdown("### 📊 状态")
-    c1, c2 = st.columns(2)
-    c1.metric("检索", len(st.session_state.papers))
-    c2.metric("待筛选", len(st.session_state.screened))
-    st.info("⚠️ AI 输出仅作线索，所有纳入/排除与统计解释须人工确认。")
+    # ---- 状态（一行紧凑显示）----
+    _n1 = len(st.session_state.papers)
+    _n2 = len(st.session_state.screened)
+    st.markdown(
+        f"<div style='display:flex;gap:14px;font-size:.78rem;color:#8494a6;"
+        f"border-top:1px solid #e4e9f0;padding-top:10px;margin-top:4px'>"
+        f"<span>检索 <b style='color:#16202b'>{_n1}</b></span>"
+        f"<span>待筛 <b style='color:#16202b'>{_n2}</b></span>"
+        f"<span>全文 <b style='color:#16202b'>{len(st.session_state.get('_fulltext') or {})}</b></span>"
+        f"</div>", unsafe_allow_html=True)
+    st.caption("AI 输出仅作线索，纳入排除与统计解释须人工确认。")
 
 
 # ================= 主界面 =================
@@ -284,51 +341,49 @@ with _hdr2:
         unsafe_allow_html=True)
     st.progress(_done_n / max(len(STEPS), 1))
 
-# 步骤导航条
+# 顶部导航：一条紧凑的步骤条（可点击）+ 清晰的当前步骤标题
 st.markdown("""
 <style>
-.mm-nav{display:flex;gap:6px;flex-wrap:wrap;margin:2px 0 14px}
-.mm-step{flex:1;min-width:104px;border:1px solid #e5e7eb;border-radius:10px;
- padding:8px 10px;font-size:12.5px;line-height:1.5;background:#fbfcfd}
-.mm-step .no{font-weight:700;color:#9ca3af;margin-right:3px}
-.mm-step .nm{color:#374151;font-weight:600}
-.mm-step .grp{color:#9ca3af;font-size:11px}
-.mm-step.done{background:#ecfdf5;border-color:#6ee7b7}
-.mm-step.done .no{color:#059669}
-.mm-step.cur{background:#eff6ff;border-color:#3b82f6;box-shadow:0 0 0 2px #dbeafe}
-.mm-step.cur .no{color:#2563eb}
+.mm-bar{display:flex;align-items:center;gap:0;margin:6px 0 4px;user-select:none}
+.mm-bar .seg{flex:1;height:5px;background:#e8edf3;border-radius:3px;margin-right:4px;
+ transition:background .2s}
+.mm-bar .seg.done{background:#34b37e}
+.mm-bar .seg.cur{background:#1a6fd4}
+.mm-cur{display:flex;align-items:baseline;gap:10px;margin:12px 0 2px}
+.mm-cur .idx{font-size:12px;font-weight:700;color:#1a6fd4;letter-spacing:.06em}
+.mm-cur .nm{font-size:22px;font-weight:700;color:#16202b;letter-spacing:-.01em}
+.mm-cur .grp{font-size:12px;color:#8494a6;background:#f2f6fb;border-radius:10px;padding:2px 9px}
 </style>
 """, unsafe_allow_html=True)
 
-_chips = []
-for _i, (_nm, _grp) in enumerate(STEPS):
-    _cls = "mm-step"
+_segs = []
+for _i in range(len(STEPS)):
+    _c = "seg"
     if _i == STEP:
-        _cls += " cur"
+        _c += " cur"
     elif _step_done(_i):
-        _cls += " done"
-    _mark = "✓" if (_step_done(_i) and _i != STEP) else f"{_i + 1}"
-    _chips.append(
-        f"<div class='{_cls}'><span class='no'>{_mark}</span>"
-        f"<span class='nm'>{_nm}</span><br><span class='grp'>{_grp}</span></div>")
-st.markdown(f"<div class='mm-nav'>{''.join(_chips)}</div>", unsafe_allow_html=True)
+        _c += " done"
+    _segs.append(f"<div class='{_c}'></div>")
+st.markdown(f"<div class='mm-bar'>{''.join(_segs)}</div>", unsafe_allow_html=True)
 
-# 步骤切换
-# 说明：不用 st.rerun()（渲染中调用会跳过后续步骤代码），
-# 也不用带 index 回填的 selectbox（会把刚写入的值冲掉）。
-# 改为：可点击的步骤按钮，点击后修改 step_idx，本次跑完由自然重跑生效。
-_nav = st.columns([1, 6.2, 1])
+# 当前步骤标题：让人一眼知道在哪
+_nm_cur, _grp_cur = STEPS[STEP]
+st.markdown(
+    f"<div class='mm-cur'><span class='idx'>第 {STEP + 1} / {len(STEPS)} 步</span>"
+    f"<span class='nm'>{_nm_cur}</span>"
+    f"<span class='grp'>{_grp_cur}</span></div>", unsafe_allow_html=True)
+
+# 导航控件：上一步 / 步骤名（下拉跳转）/ 下一步
+_nav = st.columns([1.1, 3.2, 1.1])
 with _nav[0]:
     if st.button("← 上一步", disabled=(STEP == 0), width="stretch", key="prev_step"):
         st.session_state.step_idx = max(0, STEP - 1)
 with _nav[1]:
-    _step_cols = st.columns(len(STEPS))
-    for _i, ((_nm, _grp), _col) in enumerate(zip(STEPS, _step_cols)):
-        _lbl = ("✓ " if (_step_done(_i) and _i != STEP) else f"{_i + 1} ") + _nm
-        _type = "primary" if _i == STEP else "secondary"
-        if _col.button(_lbl, key=f"jump_{_i}", width="stretch", type=_type,
-                       help=f"{_grp}：点击跳到这一步"):
-            st.session_state.step_idx = _i
+    _labels = [f"{i + 1}. {nm}" for i, (nm, _g) in enumerate(STEPS)]
+    _pick = st.selectbox("跳转到步骤", _labels, index=STEP,
+                         label_visibility="collapsed", key="step_jump")
+    if _labels.index(_pick) != STEP:
+        st.session_state.step_idx = _labels.index(_pick)
 with _nav[2]:
     if st.button("下一步 →", disabled=(STEP == len(STEPS) - 1), width="stretch",
                  key="next_step"):
@@ -524,6 +579,15 @@ if (nrow(dat) >= 4) print(cumul(res))   # 累积 Meta 分析
 # =============================================================================
 if STEP == 0:
     st.header("检索策略与去重")
+    st.caption("从 PubMed 检索文献，系统自动去重并记录检索式。")
+    with st.expander("这一步的方法学要点", expanded=False):
+        st.markdown("""
+**检索式写法**：布尔运算符必须大写（`AND` / `OR` / `NOT`），PubMed 不识别小写。
+字段标签如 `[tiab]`（题名摘要）、`[MeSH]`（主题词）能显著提高查准率。
+
+**建议**：先做预检索确认命中量级，再定最终检索式；检索式与日期会自动留痕，可直接写入论文方法部分。
+        """)
+
 
     col_a, col_b = st.columns([3, 2])
     with col_a:
@@ -663,6 +727,16 @@ if STEP == 0:
 # =============================================================================
 if STEP == 1:
     st.header("外部文献导入：题录 + 全文")
+    st.caption("导入其他数据库的题录文件，以及你下载的 PDF / CAJ 全文。")
+    with st.expander("这一步的方法学要点", expanded=False):
+        st.markdown("""
+**中文库优先用 RefWorks 格式**：知网表格导出默认不含摘要，AI 只能凭题名判断，
+准确率明显下降。RefWorks 格式带摘要，是首选。
+
+**去重规则**：DOI 归一化 → 题名标准化（去标点/HTML标签/变音符）→ 相似度 ≥0.92。
+三条规则分别统计剔除数，可在去重明细中核对。
+        """)
+
 
     st.markdown(
         "**一个入口导入全部材料**：其他数据库的题录文件、已下载的 **PDF / CAJ 全文**、"
@@ -952,6 +1026,16 @@ if STEP == 1:
 # =============================================================================
 if STEP == 2:
     st.header("AI 预筛 + 人工复核")
+    st.caption("AI 做三分类预筛，你逐篇复核最终纳入排除。")
+    with st.expander("这一步的方法学要点", expanded=False):
+        st.markdown("""
+**AI 的边界**：只做「可能纳入 / 可能排除 / 需人工判断」三分类，不做决策。
+Cochrane 要求筛选由至少两名评价者独立完成，AI 只能作为效率工具。
+
+**全文优先**：若该文献已上传全文，AI 会用全文判断而非摘要，准确率显著更高。
+**一致性**：可用双次独立调用的 Cohen's κ 量化 AI 判断的稳定性（κ 高表示稳定，但不等于正确）。
+        """)
+
 
     inc = st.session_state.project.get("inclusion", "")
     exc = st.session_state.project.get("exclusion", "")
@@ -1170,6 +1254,15 @@ if STEP == 2:
 # =============================================================================
 if STEP == 3:
     st.header("数据录入与效应量计算")
+    st.caption("按纳入研究的数据计算效应量，支持 8 种分析形式。")
+    with st.expander("这一步的方法学要点", expanded=False):
+        st.markdown("""
+**二分类**：零事件时加 0.5 连续性校正；建议用 Mantel-Haenszel 法做敏感性分析。
+**连续型**：工具不一致时必须用 SMD（Hedges g 含小样本校正），不可直接合并 MD。
+**单组率**：比例接近 0 或 1 时用 Freeman-Tukey 转换更稳健，但回转换为近似值。
+**诊断**：必须用双变量模型同时考虑敏感度与特异度，分别合并会忽略阈值效应导致偏倚。
+        """)
+
 
     KIND = st.selectbox("分析形式", [
         "干预性 · 二分类（OR/RR/RD）",
@@ -1412,6 +1505,20 @@ if STEP == 3:
 # =============================================================================
 if STEP == 4:
     st.header("统计合成")
+    st.caption("合并效应量，做异质性、敏感性与发表偏倚分析。")
+    with st.expander("这一步的方法学要点", expanded=False):
+        st.markdown("""
+**τ² 估计器怎么选**：连续结局首选 REML；二分类可用 PM；研究数 <5 时务必开 HKSJ 校正，
+否则置信区间会过窄导致假阳性。
+
+**预测区间**比 I² 更有临床意义：它回答"下一个同类研究可能落在什么范围"，
+跨过无效线意味着未来研究可能得出相反结论。
+
+**亚组分析**：组内 P 值说明该组有效应，**组间 P 值才说明两组有差异**，只看组内是常见误读。
+
+**Egger 检验**：研究数 <10 时几乎检不出偏倚，"阴性"不能当作无偏倚的证据。
+        """)
+
 
     if st.session_state.meta_data is None and st.session_state.dta_data is None:
         st.info("请先在「④ 数据与效应量」录入数据")
@@ -1687,6 +1794,18 @@ if STEP == 4:
 # =============================================================================
 if STEP == 5:
     st.header("偏倚风险评价与证据确定性分级")
+    st.caption("用 RoB 2 / ROBINS-I / NOS / QUADAS-2 评偏倚风险，再用 GRADE 定证据强度。")
+    with st.expander("这一步的方法学要点", expanded=False):
+        st.markdown("""
+**偏倚风险工具按研究设计选**：RCT → RoB 2；非随机干预 → ROBINS-I；
+观察性 → NOS；诊断准确性 → QUADAS-2。选错工具会使整章评价失效。
+
+**GRADE 起始等级**：随机试验为「高」，观察性研究为「低」，五个域可降 1–2 级，
+观察性研究在效应量很大/有剂量反应/混杂方向明确时最多可升 2 级。
+
+**自动建议只是起点**：间接性必须由研究团队判断，程序无法代劳。
+        """)
+
 
     sub1, sub2 = st.tabs(["偏倚风险（RoB 2 / ROBINS-I / NOS / QUADAS-2）",
                           "GRADE 证据确定性"])
@@ -1811,6 +1930,16 @@ if STEP == 5:
 # =============================================================================
 if STEP == 6:
     st.header("报告、流程图与导出")
+    st.caption("生成 PRISMA 流程图、方法学段落、质量自检与存档。")
+    with st.expander("这一步的方法学要点", expanded=False):
+        st.markdown("""
+**计数闭合**：去重后 = 纳入 + 排除 + 待定。归档的排除文献仍计入排除总数，
+保证流程图数字能对上。
+
+**段落草稿**：方法学与结果段落的数字全部来自实际计算，可直接引用后润色。
+**PRISMA 自检**：24 个条目逐项检查，缺失项会明确指出该补什么。
+        """)
+
 
     # ---- PRISMA 计数 ----
     papers = st.session_state.papers
@@ -2121,6 +2250,13 @@ if STEP == 6:
 # =============================================================================
 if STEP == 7:
     st.header("方法学参考与自查")
+    st.caption("方法学要点速查与文献索引。")
+    with st.expander("这一步的方法学要点", expanded=False):
+        st.markdown("""
+这里的内容服务于写作与自查，不影响分析流程。
+文献索引含真实 DOI 与 PMID，可直接引用。
+        """)
+
 
     st.subheader("支持的证据合成形式")
     st.dataframe(pd.DataFrame([
