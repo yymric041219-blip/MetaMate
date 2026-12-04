@@ -32,7 +32,8 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from metamate import aiassist, effects, figures, quality, searching, stats
+from metamate import (aiassist, effects, figures, importers, quality, searching,
+                      stats, workspace)
 from metamate import xlsx as xlsx_io
 
 # ================= 页面配置 =================
@@ -43,8 +44,15 @@ st.set_page_config(
     initial_sidebar_state="expanded",
 )
 
-DATA_DIR = "meta_project"
-os.makedirs(DATA_DIR, exist_ok=True)
+# 所有落盘产物写入「本会话专属目录」，多用户并行时互不覆盖
+if "workspace_id" not in st.session_state:
+    st.session_state.workspace_id = workspace.new_workspace_id()
+    try:
+        workspace.purge_stale()   # 只清理明显过期的目录，不动活跃会话
+    except Exception:
+        pass
+WS_ID = st.session_state.workspace_id
+DATA_DIR = workspace.workspace_dir(WS_ID)
 
 AI_BASE_URL = os.getenv("METAMATE_AI_BASE_URL", "https://api.deepseek.com")
 AI_MODEL = os.getenv("METAMATE_AI_MODEL", "deepseek-chat")
@@ -60,6 +68,7 @@ DEFAULTS = {
     },
     "papers": [], "screened": [], "archived": [], "logs": [], "strategies": [],
     "dedup_stats": {}, "meta_data": None, "ai_results": {}, "dta_data": None,
+    "import_reports": [],
 }
 for _k, _v in DEFAULTS.items():
     if _k not in st.session_state:
@@ -199,15 +208,11 @@ st.title(f"📂 {st.session_state.project['name']}")
 st.caption("检索 → 去重 → 双人筛选 → 数据提取 → 统计合成 → 偏倚与分级 → 报告")
 
 TABS = st.tabs([
-    "① 检索与去重", "② 文献筛选", "③ 数据与效应量", "④ 统计合成",
-    "⑤ 偏倚与 GRADE", "⑥ 报告与导出", "⑦ 方法学参考",
+    "① 检索与去重", "② 外部文献导入", "③ 文献筛选", "④ 数据与效应量",
+    "⑤ 统计合成", "⑥ 偏倚与 GRADE", "⑦ 报告与存档", "⑧ 方法学参考",
 ])
 
-RUNNING_LABEL = {"value": ""}
-
-
-def progress_cb(frac: float, text: str) -> None:
-    RUNNING_LABEL["value"] = text
+# 进度回调：只用函数内局部变量，不设模块级可变全局（多用户并行时全局会被串写）
 
 
 def _build_html_report(project, res, analyses, grade, counts, figmod, logs) -> str:
@@ -488,9 +493,139 @@ with TABS[0]:
 
 
 # =============================================================================
-# ② 文献筛选
+# ② 外部文献导入
 # =============================================================================
 with TABS[1]:
+    st.header("从其他数据库批量导入")
+
+    st.markdown(
+        "支持**知网 / 万方 / 维普的 RefWorks 格式**，也支持 RIS（EndNote、Web of Science、"
+        "Embase、Cochrane）、PubMed NBIB、BibTeX、CSL-JSON（Zotero）以及知网表格。"
+        "格式自动识别，可直接与 PubMed 检索结果合并去重，再交给 AI 预筛。"
+    )
+
+    with st.expander("各数据库怎么导出（按此操作可带摘要）", expanded=False):
+        st.markdown("""
+**知网 CNKI**：勾选文献 → 导出与分析 → 导出文献 → 选 **RefWorks** → 导出 → 复制全部文本，
+或直接保存为 `.txt` 上传。
+> 注意：知网表格导出默认**不含摘要**，AI 只能凭题名判断；要发挥 AI 筛选能力，请务必用 RefWorks 格式。
+
+**万方 / 维普**：导出 → 选择 RefWorks 或 EndNote（RIS）格式。
+
+**Web of Science / Scopus**：Export → **RIS** 或 **BibTeX**（含摘要）。
+
+**Embase / Cochrane Library**：Export → **RIS**。
+
+**PubMed**：Send to → Citation manager，得到 `.nbib`（也可直接用左边「① 检索与去重」在线检索）。
+
+**Zotero / Mendeley**：右键集合 → Export Collection → **CSL JSON**。
+""")
+
+    st.markdown("### 上传文件（可多选，混合格式也行）")
+    up_files = st.file_uploader(
+        "拖入或选择文件", type=["txt", "ris", "enw", "nbib", "medline", "bib",
+                              "json", "csv", "tsv"],
+        accept_multiple_files=True, key="import_files")
+
+    st.markdown("### 或直接粘贴")
+    paste_text = st.text_area(
+        "粘贴导出的文本（RefWorks / RIS / 知网表格均可）", height=160,
+        placeholder="RT Journal Article\nA1 王伟;李娜;\nT1 他汀类药物对老年人心血管事件的影响\n"
+                    "JF 中华心血管病杂志\nYR 2021\nAB 目的：系统评价……\nER")
+
+    col_i1, col_i2 = st.columns([2, 2])
+    with col_i1:
+        src_db = st.text_input("来源数据库标签（可留空自动识别）",
+                               placeholder="如：知网、万方、Embase")
+    with col_i2:
+        merge_mode = st.radio("导入方式", ["合并到现有记录", "替换现有记录"],
+                              horizontal=True, index=0)
+
+    if st.button("解析并导入", type="primary"):
+        batches: list[tuple[str, bytes]] = []
+        for f in (up_files or []):
+            batches.append((f.name, f.getvalue()))
+        if paste_text.strip():
+            batches.append(("粘贴内容.txt", paste_text.encode("utf-8")))
+
+        if not batches:
+            st.warning("请先上传文件或粘贴文本")
+        else:
+            result = importers.parse_many(batches, source_db=src_db.strip())
+            reports = result["reports"]
+            records = result["records"]
+
+            # 逐文件汇报解析情况（含编码与告警，不隐瞒问题）
+            ok_files = [r for r in reports if r["ok"]]
+            bad_files = [r for r in reports if not r["ok"]]
+            if ok_files:
+                st.success(
+                    f"成功解析 {len(ok_files)} 个文件，共 {len(records)} 条记录")
+                rows = []
+                for r in ok_files:
+                    rows.append({
+                        "文件": r["filename"], "格式": r["label"],
+                        "编码": r["encoding"], "记录数": len(r["records"]),
+                    })
+                st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+            for r in bad_files:
+                st.error(f"**{r['filename']}** 解析失败（识别为 {r['label']}）")
+                for w in r["warnings"]:
+                    st.caption("· " + w)
+
+            warn_all = []
+            for r in ok_files:
+                for w in r["warnings"]:
+                    warn_all.append(f"{r['filename']}：{w}")
+            if warn_all:
+                with st.expander(f"数据质量提示（{len(warn_all)} 条）", expanded=True):
+                    for w in warn_all:
+                        st.warning(w)
+
+            if records:
+                base = [] if merge_mode == "替换现有记录" else list(st.session_state.papers)
+                merged = base + records
+                uni, dst = searching.deduplicate(merged)
+                st.session_state.papers = merged
+                st.session_state.screened = uni
+                st.session_state.dedup_stats = dst
+                st.session_state.import_reports = [
+                    {"文件": r["filename"], "格式": r["label"], "编码": r["encoding"],
+                     "记录数": len(r["records"])} for r in ok_files]
+                srcs = sorted({r.get("source_db", "") for r in records if r.get("source_db")})
+                st.session_state.project["databases"] = sorted(
+                    set(st.session_state.project.get("databases", [])) | set(srcs))
+                add_log("外部文献导入",
+                        f"{len(ok_files)} 个文件，{len(records)} 条；去重后 {len(uni)} 条")
+                st.info(f"已并入：现有 {len(base)} 条 + 导入 {len(records)} 条 "
+                        f"→ 去重后 **{len(uni)} 条**"
+                        f"（按 DOI 剔除 {dst.get('by_doi', 0)}，"
+                        f"题名剔除 {dst.get('by_title', 0)}，"
+                        f"相似度剔除 {dst.get('by_similarity', 0)}）")
+
+    # 已导入的预览
+    if st.session_state.get("import_reports"):
+        st.markdown("### 本次已导入文件")
+        st.dataframe(pd.DataFrame(st.session_state.import_reports),
+                     width="stretch", hide_index=True)
+
+    if st.session_state.papers:
+        imported = [p for p in st.session_state.papers
+                    if p.get("source_db") and p.get("source_db") != "PubMed"]
+        if imported:
+            st.markdown(f"### 库外记录预览（{len(imported)} 条）")
+            st.dataframe(
+                pd.DataFrame(imported)[["source_db", "title", "first_author",
+                                        "journal", "year", "doi"]].head(200),
+                width="stretch", height=300, hide_index=True)
+            st.caption("这些记录已进入统一去重池，可在「③ 文献筛选」中一起做 AI 预筛。")
+
+
+# =============================================================================
+# ③ 文献筛选
+# =============================================================================
+with TABS[2]:
     st.header("AI 预筛 + 人工复核")
 
     inc = st.session_state.project.get("inclusion", "")
@@ -678,13 +813,13 @@ with TABS[1]:
                            xlsx_io.dataframe_to_xlsx(pd.DataFrame(st.session_state.screened), "筛选结果"),
                            file_name="筛选结果.xlsx", mime=xlsx_io.XLSX_MIME)
     else:
-        st.info("请先在「① 检索与去重」完成检索")
+        st.info("请先在「① 检索与去重」检索，或在「② 外部文献导入」导入其他数据库的文献")
 
 
 # =============================================================================
-# ③ 数据与效应量
+# ④ 数据与效应量
 # =============================================================================
-with TABS[2]:
+with TABS[3]:
     st.header("数据录入与效应量计算")
 
     KIND = st.selectbox("分析形式", [
@@ -854,7 +989,7 @@ with TABS[2]:
                                                      df_in["TN"], labels)
                         st.session_state.dta_data = eff
                         st.success(f"诊断数据已就绪（{int(np.isfinite(eff['y1']).sum())} 项），"
-                                   "请到「④ 统计合成」运行双变量模型")
+                                   "请到「⑤ 统计合成」运行双变量模型")
                         for n in eff["notes"]:
                             st.caption(n)
                         add_log("诊断四格表", f"{len(labels)} 项")
@@ -922,13 +1057,13 @@ with TABS[2]:
 
 
 # =============================================================================
-# ④ 统计合成
+# ⑤ 统计合成
 # =============================================================================
-with TABS[3]:
+with TABS[4]:
     st.header("统计合成")
 
     if st.session_state.meta_data is None and st.session_state.dta_data is None:
-        st.info("请先在「③ 数据与效应量」录入数据")
+        st.info("请先在「④ 数据与效应量」录入数据")
     else:
         # ---- 诊断准确性单独分支 ----
         if st.session_state.dta_data is not None:
@@ -1195,9 +1330,9 @@ with TABS[3]:
 
 
 # =============================================================================
-# ⑤ 偏倚与 GRADE
+# ⑥ 偏倚与 GRADE
 # =============================================================================
-with TABS[4]:
+with TABS[5]:
     st.header("偏倚风险评价与证据确定性分级")
 
     sub1, sub2 = st.tabs(["偏倚风险（RoB 2 / ROBINS-I / NOS / QUADAS-2）",
@@ -1317,9 +1452,9 @@ with TABS[4]:
 
 
 # =============================================================================
-# ⑥ 报告与导出
+# ⑦ 报告与存档
 # =============================================================================
-with TABS[5]:
+with TABS[6]:
     st.header("报告、流程图与导出")
 
     # ---- PRISMA 计数 ----
@@ -1416,7 +1551,7 @@ with TABS[5]:
             st.download_button("下载 HTML 报告", st.session_state["_report_html"].encode("utf-8"),
                                file_name="Meta分析报告.html", mime="text/html")
     else:
-        st.info("请先完成「④ 统计合成」，再生成报告")
+        st.info("请先完成「⑤ 统计合成」，再生成报告")
 
     # ---- 全数据导出 ----
     st.subheader("全数据导出")
@@ -1444,12 +1579,88 @@ with TABS[5]:
     else:
         st.caption("暂无可导出数据")
 
+    # ---------- 项目存档（多用户环境下的进度保存）----------
+    st.markdown("---")
+    st.subheader("项目存档（保存 / 继续）")
+    st.markdown(workspace.PRIVACY_NOTE)
+    st.caption(f"当前会话标识：{workspace.session_fingerprint(WS_ID)}　"
+               "（仅用于区分会话，不含个人信息）")
+
+    ar1, ar2 = st.columns(2)
+    with ar1:
+        if st.button("打包当前项目（ZIP）", width="stretch"):
+            state = {
+                "project": st.session_state.project,
+                "papers": st.session_state.papers,
+                "screened": st.session_state.screened,
+                "archived": st.session_state.archived,
+                "logs": st.session_state.logs,
+                "strategies": st.session_state.strategies,
+                "dedup_stats": st.session_state.dedup_stats,
+                "meta_data": st.session_state.meta_data,
+                "dta_data": st.session_state.dta_data,
+            }
+            st.session_state["_bundle"] = workspace.export_bundle(state)
+            st.success("打包完成，点击下方按钮下载")
+        if st.session_state.get("_bundle"):
+            st.download_button(
+                "下载项目包（ZIP）", st.session_state["_bundle"],
+                file_name=f"MetaMate项目_{datetime.date.today().isoformat()}.zip",
+                mime="application/zip", width="stretch")
+            st.caption("含 project.json（完整存档）+ 各环节 CSV，可交给合作者或换设备继续。")
+
+    with ar2:
+        restore = st.file_uploader("导入项目存档（project.json 或项目 ZIP）",
+                                   type=["json", "zip"], key="restore_up")
+        if restore is not None and st.button("载入并覆盖当前项目", width="stretch"):
+            raw = restore.getvalue()
+            payload = raw
+            if raw[:2] == b"PK":
+                import zipfile
+                try:
+                    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                        inner = [n for n in z.namelist() if n.endswith("project.json")]
+                        if not inner:
+                            st.error("这个 ZIP 里没有 project.json，请确认是本工具导出的项目包")
+                            payload = None
+                        else:
+                            payload = z.read(inner[0])
+                except Exception as e:
+                    st.error(f"ZIP 读取失败：{e}")
+                    payload = None
+            if payload:
+                res_imp = workspace.import_project(payload)
+                if not res_imp["ok"]:
+                    st.error(res_imp["error"])
+                else:
+                    for key, value in res_imp["data"].items():
+                        st.session_state[key] = value
+                    add_log("导入项目存档", f"原导出时间 {res_imp.get('exported_at','')}")
+                    st.success(f"已载入项目（原导出时间：{res_imp.get('exported_at','未知')}）")
+                    st.rerun()
+
+    with st.expander("会话与数据隔离说明"):
+        st.markdown("""
+**每位访问者互相看不到对方的数据。** 具体机制：
+
+1. 检索记录、筛选结果、分析数据都存在各自浏览器的会话里，随会话结束释放；
+2. 临时文件（CSV、R 脚本、图表）写入按会话 ID 隔离的独立目录，同名文件不会互相覆盖；
+3. 上传文件的解析缓存以「文件内容哈希」为键，不同人上传同名但内容不同的文件不会命中同一份缓存；
+4. 平台不会把任何人的数据写进公共位置，也不会跨会话复用。
+
+**实践建议**：多人并行时，每人开自己的浏览器窗口；需要交接或长期保存，请用上面的
+「打包当前项目」，不要依赖页面不刷新。
+""")
+
+    st.caption(f"临时目录占用：{workspace.workspace_stats()['count']} 个会话，"
+               f"约 {workspace.workspace_stats()['size_mb']} MB（超期自动清理）")
+
 
 
 # =============================================================================
-# ⑦ 方法学参考
+# ⑧ 方法学参考
 # =============================================================================
-with TABS[6]:
+with TABS[7]:
     st.header("方法学参考与自查")
 
     st.subheader("支持的证据合成形式")
