@@ -513,6 +513,55 @@ color:var(--muted);font-size:12px}}
 </div></body></html>"""
 
 
+def _load_evidence_library() -> "pd.DataFrame | None":
+    """读取站内文献库（带会话级缓存，避免每次重读 CSV）。"""
+    import os as _os
+    cache_key = "_evidence_lib_df"
+    if cache_key in st.session_state:
+        return st.session_state[cache_key]
+    path = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
+                         "evidence_library.csv")
+    if not _os.path.exists(path):
+        st.session_state[cache_key] = None
+        return None
+    try:
+        df = pd.read_csv(path)
+        df["cited"] = pd.to_numeric(df["cited"], errors="coerce").fillna(0).astype(int)
+        st.session_state[cache_key] = df
+        return df
+    except Exception:
+        st.session_state[cache_key] = None
+        return None
+
+
+def _similar_papers(project: dict, topic_hint: str = "", limit: int = 6) -> "pd.DataFrame | None":
+    """按项目题目关键词，从文献库找同类高被引研究作参照。"""
+    lib = _load_evidence_library()
+    if lib is None or not len(lib):
+        return None
+    text = " ".join([
+        str(project.get("name", "")),
+        str(project.get("pico", "")),
+        str(topic_hint or ""),
+    ]).lower()
+    if not text.strip():
+        return None
+    # 抽取有意义的英文关键词
+    import re as _re
+    stop = {"the", "and", "for", "with", "meta", "analysis", "systematic",
+            "review", "study", "studies", "effect", "effects", "among",
+            "versus", "patients", "clinical", "trial", "trials", "risk"}
+    words = [w for w in _re.findall(r"[a-zA-Z]{4,}", text) if w not in stop]
+    if not words:
+        return None
+    mask = lib["title"].astype(str).str.lower().apply(
+        lambda t: any(w in t for w in words[:8]))
+    sub = lib[mask].sort_values("cited", ascending=False)
+    if not len(sub):
+        return None
+    return sub.head(limit)
+
+
 def _interp_result(res: dict, log_scale: bool = False) -> list[tuple[str, list[str]]]:
     """依据方法学文献中的判断标准，把统计结果转成结论判读。
 
@@ -1721,6 +1770,18 @@ if STEP == 4:
                 with st.expander("异质性解读"):
                     for line in stats.heterogeneity_report(res):
                         st.write("· " + line)
+
+                # ---- 同类高被引研究参照 ----
+                _sim = _similar_papers(st.session_state.project)
+                if _sim is not None and len(_sim):
+                    with st.expander("同类高被引研究参照（可用于讨论对比）", expanded=False):
+                        st.caption("这些是文献库中与本题最相关的高被引 Meta 分析。"
+                                   "可在讨论中对比效应量方向与量级，说明本研究结果是否与既往证据一致。")
+                        _show_sim = _sim[["title", "journal", "year", "cited", "doi"]].rename(
+                            columns={"title": "题名", "journal": "期刊",
+                                     "year": "年份", "cited": "被引", "doi": "DOI"})
+                        st.dataframe(_show_sim, width="stretch", hide_index=True,
+                                     height=min(300, 50 + 38 * len(_show_sim)))
 
                 # ---- 结论判读：把方法学标准落到界面上 ----
                 _interpret = _interp_result(res, log_scale)
