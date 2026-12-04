@@ -513,6 +513,96 @@ color:var(--muted);font-size:12px}}
 </div></body></html>"""
 
 
+def _interp_result(res: dict, log_scale: bool = False) -> list[tuple[str, list[str]]]:
+    """依据方法学文献中的判断标准，把统计结果转成结论判读。
+
+    判断依据：
+      - CI 是否跨无效线（统计学意义）
+      - 预测区间是否跨无效线（外推可靠性，Riley 等主张常规报告）
+      - I² 与 τ² 的量级（Higgins 2002 的解释边界）
+      - 研究数（小样本下 CI 偏窄、偏倚检验无效）
+      - 是否启用 HKSJ（IntHout 2014）
+    返回 [(级别, [说明...]), ...]
+    """
+    import math as _m
+    out: list[tuple[str, list[str]]] = []
+    est = res.get("estimate", _m.nan)
+    lo, hi = res.get("ci_low", _m.nan), res.get("ci_high", _m.nan)
+    k = int(res.get("k") or 0)
+    i2 = float(res.get("I2") or 0)
+    tau2 = float(res.get("tau2") or 0)
+    pi_lo, pi_hi = res.get("pi_low", _m.nan), res.get("pi_high", _m.nan)
+    p = res.get("p", _m.nan)
+    hksj = bool(res.get("hksj"))
+
+    def _fmt(v):
+        if not _m.isfinite(v):
+            return "—"
+        return f"{_m.exp(v):.3f}" if log_scale else f"{v:.3f}"
+
+    ci_crosses = _m.isfinite(lo) and _m.isfinite(hi) and lo < 0 < hi
+    pi_ok = _m.isfinite(pi_lo) and _m.isfinite(pi_hi)
+    pi_crosses = pi_ok and pi_lo < 0 < pi_hi
+
+    robust, cautious, weak = [], [], []
+
+    # 1. 合并效应量与置信区间
+    if _m.isfinite(est) and not ci_crosses:
+        robust.append(
+            f"合并效应量为 {_fmt(est)}（95% CI {_fmt(lo)}–{_fmt(hi)}），"
+            f"置信区间不跨无效线（P = {p:.4f}），**存在统计学显著的合并效应**。")
+    elif _m.isfinite(est):
+        weak.append(
+            f"合并效应量 {_fmt(est)} 的 95% CI（{_fmt(lo)}–{_fmt(hi)}）**跨越无效线**，"
+            "不能断言存在效应；应表述为「未发现显著差异」而非「证明无效」。")
+
+    # 2. 预测区间：决定结论能否外推
+    if pi_ok and pi_crosses:
+        cautious.append(
+            f"95% 预测区间（{_fmt(pi_lo)}–{_fmt(pi_hi)}）**跨过无效线**——"
+            "这意味着未来同类研究的真实效应可能方向相反。"
+            "结论应限定在当前证据范围，不可外推为普适结论。")
+    elif pi_ok and not pi_crosses:
+        robust.append(
+            f"95% 预测区间（{_fmt(pi_lo)}–{_fmt(pi_hi)}）不跨无效线，"
+            "说明结论对「下一个研究」也较可能成立，外推性相对可靠。")
+
+    # 3. 异质性
+    if i2 >= 0.75:
+        cautious.append(
+            f"I² = {i2*100:.0f}% 属很大异质性。此时合并值更像是「平均效应」而非"
+            "「共同效应」，必须分析异质性来源（亚组/回归）并在讨论中说明。")
+    elif i2 >= 0.5:
+        cautious.append(f"I² = {i2*100:.0f}%，存在中等以上异质性，建议做亚组或敏感性分析验证结论。")
+    else:
+        robust.append(f"I² = {i2*100:.0f}%，异质性较小，合并结果较一致。")
+
+    # 4. 小样本校正
+    if k < 5:
+        if hksj:
+            cautious.append(
+                f"仅 {k} 项研究，已启用 HKSJ 校正——这是必要的，"
+                "因为小样本下常规随机效应模型的 CI 往往过窄。")
+        else:
+            weak.append(
+                f"仅 {k} 项研究但未启用 HKSJ 校正，置信区间可能被低估，"
+                "建议在第 5 步重新分析并勾选「HKSJ 校正」。")
+
+    # 5. 研究数对推断的限制
+    if k < 10:
+        cautious.append(
+            f"研究数 {k} < 10：发表偏倚检验功效不足，"
+            "「未检出偏倚」不能作为无偏倚的证据；需在局限性中明确说明。")
+
+    if robust:
+        out.append(("稳健", robust))
+    if cautious:
+        out.append(("需谨慎", cautious))
+    if weak:
+        out.append(("不足以支持结论", weak))
+    return out
+
+
 def _build_r_script(df, col_te, col_se, col_study, tau_method, model, hksj,
                     measure, log_scale) -> str:
     """生成与当前分析设定完全一致的 R 复现脚本（metafor 主、meta 交叉验证）。"""
@@ -1631,6 +1721,16 @@ if STEP == 4:
                 with st.expander("异质性解读"):
                     for line in stats.heterogeneity_report(res):
                         st.write("· " + line)
+
+                # ---- 结论判读：把方法学标准落到界面上 ----
+                _interpret = _interp_result(res, log_scale)
+                if _interpret:
+                    st.markdown("#### 结论判读")
+                    for _lv, _items in _interpret:
+                        _icon = {"稳健": "✅", "需谨慎": "⚠️", "不足以支持结论": "⛔"}.get(_lv, "•")
+                        st.markdown(f"**{_icon} {_lv}**")
+                        for _it in _items:
+                            st.markdown(f"- {_it}")
 
                 # 森林图
                 st.markdown("#### 森林图")
