@@ -33,7 +33,8 @@ import pandas as pd
 import streamlit as st
 
 from metamate import (aiassist, effects, figures, fulltext, fulltext_search,
-                      importers, quality, searching, stats, workspace)
+                      importers, persistence, quality, searching, stats,
+                      workspace)
 from metamate import xlsx as xlsx_io
 
 # ================= 页面配置 =================
@@ -333,6 +334,46 @@ with _nav[2]:
     if st.button("下一步 →", disabled=(STEP == len(STEPS) - 1), width="stretch",
                  key="next_step"):
         st.session_state.step_idx = min(len(STEPS) - 1, STEP + 1)
+
+
+# ---- 新会话的恢复入口：避免"一退出就得从头再来" ----
+# 判断是否为"空项目"：没有任何数据且用户还没开始操作
+_is_empty = (not st.session_state.get("papers")
+             and not st.session_state.get("screened")
+             and st.session_state.get("meta_data") is None
+             and not st.session_state.get("_restore_dismissed"))
+
+if _is_empty:
+    with st.container():
+        st.info(
+            "**接着上次做？** 进度不会自动保留（会话结束即释放）。"
+            "若你之前保存过「项目码」，粘贴到下面即可恢复；"
+            "没有的话可以从第 1 步开始。",
+            icon="💾")
+        rc1, rc2 = st.columns([3, 1])
+        with rc1:
+            _resume_code = st.text_input(
+                "粘贴项目码", placeholder="MM1-…（在「⑧ 报告与存档」生成）",
+                label_visibility="collapsed", key="resume_code_input")
+        with rc2:
+            if st.button("恢复进度", width="stretch", key="resume_btn"):
+                if not _resume_code.strip():
+                    st.warning("请先粘贴项目码")
+                else:
+                    _dec = persistence.decode_project_code(_resume_code)
+                    if not _dec["ok"]:
+                        st.error(_dec["error"])
+                    else:
+                        for k, v in persistence.snapshot_to_state(_dec["snapshot"]).items():
+                            st.session_state[k] = v
+                        add_log("恢复进度",
+                                _dec["snapshot"].get("saved_at", ""))
+                        st.success("已恢复：" +
+                                   persistence.describe_snapshot(_dec["snapshot"]))
+                        st.rerun()
+        if st.button("先不用，从空白开始", key="dismiss_restore"):
+            st.session_state["_restore_dismissed"] = True
+            st.rerun()
 
 
 # 进度回调：只用函数内局部变量，不设模块级可变全局（多用户并行时全局会被串写）
@@ -1977,12 +2018,114 @@ if STEP == 7:
 3. 上传文件的解析缓存以「文件内容哈希」为键，不同人上传同名但内容不同的文件不会命中同一份缓存；
 4. 平台不会把任何人的数据写进公共位置，也不会跨会话复用。
 
-**实践建议**：多人并行时，每人开自己的浏览器窗口；需要交接或长期保存，请用上面的
-「打包当前项目」，不要依赖页面不刷新。
+**关于进度保存**：会话数据默认随页面关闭释放，这是出于隐私与隔离的考虑。
+下面的「项目码」与「浏览器自动保存」可以在不牺牲隔离的前提下把进度留住。
 """)
 
+    # ---------- 项目码：最低成本的恢复方式 ----------
+    st.markdown("#### 项目码（复制一段文字即可保存进度）")
+    st.caption(
+        "把当前进度压缩成一段短码。复制保存到记事本 / 微信文件传输助手，"
+        "下次粘贴回来就能接着做。换电脑、清理浏览器后也能用。"
+    )
 
-    _next_hint(6, "完成后可继续查看方法学参考，或打包项目存档带走进度。", 7)
+    _snap_state = {
+        "project": st.session_state.project,
+        "papers": st.session_state.papers,
+        "screened": st.session_state.screened,
+        "archived": st.session_state.archived,
+        "logs": st.session_state.logs,
+        "strategies": st.session_state.strategies,
+        "dedup_stats": st.session_state.dedup_stats,
+        "meta_data": st.session_state.meta_data,
+        "dta_data": st.session_state.dta_data,
+    }
+
+    pc1, pc2 = st.columns(2)
+    with pc1:
+        if st.button("生成项目码", width="stretch", key="gen_code"):
+            snap = persistence.build_snapshot(_snap_state)
+            slim, notes = persistence.shrink_for_storage(snap)
+            code = persistence.encode_project_code(slim)
+            st.session_state["_proj_code"] = code
+            st.session_state["_proj_code_notes"] = notes
+            st.session_state["_proj_code_desc"] = persistence.describe_snapshot(slim)
+            add_log("生成项目码", f"{len(code)} 字符")
+        if st.session_state.get("_proj_code"):
+            st.code(st.session_state["_proj_code"], language=None)
+            st.caption(f"内容：{st.session_state.get('_proj_code_desc','')}")
+            st.caption(f"长度 {len(st.session_state['_proj_code'])} 字符，"
+                       "请完整复制（含开头的 MM1-）")
+            for _n in st.session_state.get("_proj_code_notes", []):
+                st.warning(_n, icon="✂️")
+
+    with pc2:
+        code_in = st.text_area("粘贴项目码以恢复", height=110,
+                               placeholder="MM1-eJxV...（粘贴后点下方按钮）",
+                               key="code_input")
+        if st.button("从项目码恢复", width="stretch", key="restore_code"):
+            if not code_in.strip():
+                st.warning("请先粘贴项目码")
+            else:
+                dec = persistence.decode_project_code(code_in)
+                if not dec["ok"]:
+                    st.error(dec["error"])
+                else:
+                    data = persistence.snapshot_to_state(dec["snapshot"])
+                    for k, v in data.items():
+                        st.session_state[k] = v
+                    add_log("从项目码恢复",
+                            f"{dec['snapshot'].get('saved_at','')}")
+                    st.success("已恢复：" +
+                               persistence.describe_snapshot(dec["snapshot"]))
+                    st.rerun()
+
+    # ---------- 浏览器自动保存 ----------
+    st.markdown("#### 浏览器自动保存（无需手动操作）")
+    st.caption(
+        "把进度存进你自己的浏览器里。下次在同一浏览器打开本页面时会自动提示恢复。"
+        "数据只存在你的电脑上，不会上传到服务器。"
+    )
+
+    ls1, ls2 = st.columns(2)
+    with ls1:
+        if st.button("立即存到本浏览器", width="stretch", key="ls_save"):
+            snap = persistence.build_snapshot(_snap_state, note="自动保存")
+            slim, notes = persistence.shrink_for_storage(snap)
+            code = persistence.encode_project_code(slim)
+            st.session_state["_ls_code"] = code
+            st.session_state["_ls_notes"] = notes
+            st.session_state["_ls_desc"] = persistence.describe_snapshot(slim)
+        if st.session_state.get("_ls_code"):
+            # 该脚本只读写本浏览器的 localStorage，不发起任何网络请求
+            st.html(
+                persistence.localstorage_save_html(st.session_state["_ls_code"]),
+                unsafe_allow_javascript=True)
+            st.caption(f"已存入：{st.session_state.get('_ls_desc','')}")
+            for _n in st.session_state.get("_ls_notes", []):
+                st.warning(_n, icon="✂️")
+
+    with ls2:
+        st.markdown("**从本浏览器读取上次保存**")
+        st.html(persistence.localstorage_load_html(), unsafe_allow_javascript=True)
+        st.caption("上面的框里若出现 MM1- 开头的文字，复制到左侧「粘贴项目码」即可恢复；"
+                   "为空说明本浏览器此前没有保存过。")
+
+    st.markdown("---")
+    st.markdown("#### 三种方式怎么选")
+    st.dataframe(pd.DataFrame([
+        {"方式": "浏览器自动保存", "操作成本": "点一次按钮", "能带走的场景": "同一台电脑同一浏览器",
+         "容量": "约 4MB，超大项目会自动精简"},
+        {"方式": "项目码", "操作成本": "复制粘贴一段文字", "能带走的场景": "任意设备、任意浏览器",
+         "容量": "同上，适合跨设备"},
+        {"方式": "ZIP 存档", "操作成本": "下载文件", "能带走的场景": "长期归档、交给合作者",
+         "容量": "无限制，含全部 CSV"},
+    ]), width="stretch", hide_index=True)
+
+    st.caption("⚠️ 项目码与存档包含文献题录与筛选记录，属于研究过程数据，"
+               "请勿公开发送或上传到公共位置。")
+
+    _next_hint(7, "完成后可继续查看方法学参考，或打包项目存档带走进度。", 8)
     st.caption(f"临时目录占用：{workspace.workspace_stats()['count']} 个会话，"
                f"约 {workspace.workspace_stats()['size_mb']} MB（超期自动清理）")
 
