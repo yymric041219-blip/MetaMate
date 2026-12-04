@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Streamlit / 运行时产物
+.streamlit/secrets.toml
+meta_project/
+
+# 本地备份与临时文件
+app_v1_backup.py
+*.bak
+*.log
+
+# 系统与编辑器
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

@@ -1,6 +1,10 @@
-streamlit
-pandas
-biopython
-openai
-pdfplumber
-openpyxl
+streamlit>=1.40
+pandas>=2.0
+numpy>=1.24
+biopython>=1.81
+openai>=1.0
+pdfplumber>=0.10
+
+# 可选：openpyxl 仅影响 Excel 导出的样式丰富度。
+# 未安装时程序会自动使用内置的零依赖 xlsx 写出器，导出功能不受影响。
+# openpyxl>=3.1

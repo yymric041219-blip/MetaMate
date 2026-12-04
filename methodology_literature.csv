@@ -1,0 +1,300 @@
+﻿category,year,journal,title,doi,pmid
+AI与自动化,2023,"Healthcare (Basel, Switzerland)","ChatGPT Utility in Healthcare Education, Research, and Practice: Systematic Review on the Promising Perspectives and Valid Concerns.",10.3390/healthcare11060887,36981544
+AI与自动化,2024,Journal of biomedical informatics,Evaluation of ChatGPT-generated medical responses: A systematic review and meta-analysis.,10.1016/j.jbi.2024.104620,38462064
+AI与自动化,2024,Minerva cardiology and angiology,Using ChatGPT to perform a systematic review: a tutorial.,10.23736/S2724-5683.24.06568-2,39056432
+AI与自动化,2024,Journal of medical Internet research,Examining the Role of Large Language Models in Orthopedics: Systematic Review.,10.2196/59607,39546795
+AI与自动化,2024,Journal of medical Internet research,Applications and Concerns of ChatGPT and Other Conversational Large Language Models in Health Care: Systematic Review.,10.2196/22769,39509695
+AI与自动化,2024,"Diagnostics (Basel, Switzerland)","A Systematic Review and Meta-Analysis of Artificial Intelligence Tools in Medicine and Healthcare: Applications, Considerations, Limitations, Motivation and Challenges.",10.3390/diagnostics14010109,38201418
+AI与自动化,2024,Journal of medical Internet research,Hallucination Rates and Reference Accuracy of ChatGPT and Bard for Systematic Reviews: Comparative Analysis.,10.2196/53164,38776130
+AI与自动化,2025,BMC medical informatics and decision making,A systematic review of large language model (LLM) evaluations in clinical medicine.,10.1186/s12911-025-02954-4,40055694
+AI与自动化,2025,JMIR mental health,Evaluating Generative AI in Mental Health: Systematic Review of Capabilities and Limitations.,10.2196/70014,40373033
+AI与自动化,2025,JMIR cancer,Large Language Model Applications for Health Information Extraction in Oncology: Scoping Review.,10.2196/65984,40153782
+AI辅助,2020,Journal of medical Internet research,The Effectiveness of Artificial Intelligence Conversational Agents in Health Care: Systematic Review.,10.2196/20346,33090118
+AI辅助,2020,International journal of environmental research and public h,Artificial Intelligence and Suicide Prevention: A Systematic Review of Machine Learning Investigations.,10.3390/ijerph17165929,32824149
+AI辅助,2022,Research synthesis methods,Using artificial intelligence methods for systematic review in health sciences: A systematic review.,10.1002/jrsm.1553,35174972
+AI辅助,2022,Pharmaceutical medicine,The Use of Artificial Intelligence in Pharmacovigilance: A Systematic Review of the Literature.,10.1007/s40290-022-00441-z,35904529
+AI辅助,2022,Journal of clinical epidemiology,Tools to support the automation of systematic reviews: a scoping review.,10.1016/j.jclinepi.2021.12.005,34896236
+AI辅助,2022,Journal of the American Medical Informatics Association : JA,Automated medical literature screening using artificial intelligence: a systematic review and meta-analysis.,10.1093/jamia/ocac066,35641139
+AI辅助,2023,Survey of ophthalmology,"Artificial intelligence in screening, diagnosis, and classification of diabetic macular edema: A systematic review.",10.1016/j.survophthal.2022.08.004,35970233
+AI辅助,2024,Nutrients,"Applications of Artificial Intelligence, Machine Learning, and Deep Learning in Nutrition: A Systematic Review.",10.3390/nu16071073,38613106
+AI辅助,2024,Perspectives in health information management,Improving Clinical Documentation with Artificial Intelligence: A Systematic Review.,,40134899
+AI辅助,2024,Acta neuropsychiatrica,Use of generative artificial intelligence (AI) in psychiatry and mental health care: a systematic review.,10.1017/neu.2024.50,39523628
+AI辅助,2024,Journal of prosthodontics : official journal of the American,Artificial intelligence systems in dental shade-matching: A systematic review.,10.1111/jopr.13805,37986239
+AI辅助,2024,La Clinica terapeutica,Artificial intelligence and future perspectives in Forensic Medicine: a systematic review.,10.7417/CT.2024.5062,38767078
+AI辅助,2024,Surgical innovation,The Role of Artificial Intelligence in Medical Education: A Systematic Review.,10.1177/15533506241248239,38632898
+AI辅助,2024,Cureus,Artificial Intelligence and Machine Learning in Neuroregeneration: A Systematic Review.,10.7759/cureus.61400,38953082
+AI辅助,2024,Studies in health technology and informatics,Screening Automation in Systematic Reviews: Analysis of Tools and Their Machine Learning Capabilities.,10.3233/SHTI240034,38682527
+AI辅助,2024,Systematic reviews,Systematic review using a spiral approach with machine learning.,10.1186/s13643-023-02421-z,38233959
+AI辅助,2024,Medical science educator,Assessing Risk of Bias Using ChatGPT-4 and Cochrane ROB2 Tool.,10.1007/s40670-024-02034-8,38887420
+AI辅助,2024,BMC pregnancy and childbirth,Machine learning models for predicting preeclampsia: a systematic review.,10.1186/s12884-023-06220-1,38166801
+AI辅助,2024,Heart failure reviews,Artificial intelligence and myocarditis-a systematic review of current applications.,10.1007/s10741-024-10431-9,39138803
+AI辅助,2025,Journal of nursing scholarship : an official publication of ,Artificial Intelligence Applications in Healthcare: A Systematic Review of Their Impact on Nursing Practice and Patient Outcomes.,10.1111/jnu.70040,40836587
+AI辅助,2025,United European gastroenterology journal,Artificial Intelligence in Pancreatic Imaging: A Systematic Review.,10.1002/ueg2.12723,39865461
+AI辅助,2025,Frontiers in public health,Artificial intelligence in early warning systems for infectious disease surveillance: a systematic review.,10.3389/fpubh.2025.1609615,40626156
+AI辅助,2025,"Advances in nutrition (Bethesda, Md.)",Artificial Intelligence in the Management of Malnutrition in Cancer Patients: A Systematic Review.,10.1016/j.advnut.2025.100438,40334987
+AI辅助,2025,Cureus,Screening Mammography and Artificial Intelligence: A Comprehensive Systematic Review.,10.7759/cureus.79353,40125173
+AI辅助,2026,Journal of gastrointestinal oncology,A systematic review of artificial intelligence and machine learning for gut microbiome-based CRC screening.,10.21037/jgo-2026-1-0006,42169943
+GRADE,2021,Allergy,"Diagnosing, managing and preventing anaphylaxis: Systematic review.",10.1111/all.14580,32880997
+GRADE,2025,GeroScience,"The efficacy of cognitive stimulation, cognitive training, and cognitive rehabilitation for people living with dementia: a systematic review and meta-analysis.",10.1007/s11357-024-01400-z,39485657
+GRADE,2025,Journal of clinical sleep medicine : JCSM : official publica,"Treatment of restless legs syndrome and periodic limb movement disorder: an American Academy of Sleep Medicine systematic review, meta-analysis, and GRADE assessment.",10.5664/jcsm.11392,39324664
+GRADE,2025,Allergy,Efficacy and safety of intranasal medications for allergic rhinitis: Network meta-analysis.,10.1111/all.16384,39548801
+IPD与多水平,2003,Statistics in medicine,Multivariate meta-analysis.,10.1002/sim.1410,12854095
+IPD与多水平,2018,"European journal of cancer (Oxford, England : 1990)",Meta-analysis of prognostic and predictive factors: Towards individual participant data?,10.1016/j.ejca.2018.09.023,30454708
+IPD与多水平,2022,European heart journal,Blood pressure lowering and prevention of dementia: an individual patient data meta-analysis.,10.1093/eurheartj/ehac584,36282295
+IPD与多水平,2022,"Lancet (London, England)",Marfan syndrome meta-analysis: individual patient data analysis reduces heterogeneity.,10.1016/S0140-6736(22)01642-7,36049496
+IPD与多水平,2022,Multivariate behavioral research,Multilevel Meta-Analysis of Individual Participant Data of Single-Case Experimental Designs: One-Stage versus Two-Stage Methods.,10.1080/00273171.2020.1822148,32996335
+IPD与多水平,2023,Psychiatry research,"Sleep timing, chronotype, and posttraumatic stress disorder: An individual participant data meta-analysis.",10.1016/j.psychres.2023.115061,36706561
+IPD与多水平,2023,Behavior research methods,Multilevel multivariate meta-analysis made easy: An introduction to MLMVmeta.,10.3758/s13428-022-01892-7,35915358
+IPD与多水平,2024,American journal of orthodontics and dentofacial orthopedics,Individual patient data meta-analysis: An example.,10.1016/j.ajodo.2024.09.003,39577981
+IPD与多水平,2024,American journal of epidemiology,Causally interpretable meta-analysis combining aggregate and individual participant data.,10.1093/aje/kwae371,39307533
+IPD与多水平,2024,Psychological methods,Multilevel meta-analysis of single-case experimental designs using robust variance estimation.,10.1037/met0000510,35786985
+PRISMA族,2020,International journal of environmental research and public h,Transtheoretical Model for Physical Activity in Older Adults: Systematic Review.,10.3390/ijerph17249262,33322327
+PRISMA族,2021,Systematic reviews,PRISMA-S: an extension to the PRISMA Statement for Reporting Literature Searches in Systematic Reviews.,10.1186/s13643-020-01542-z,33499930
+PRISMA族,2021,Journal of clinical epidemiology,PRISMA 2020.,10.1016/j.jclinepi.2021.04.008,34016443
+PRISMA族,2021,Journal of the Medical Library Association : JMLA,PRISMA-S: an extension to the PRISMA statement for reporting literature searches in systematic reviews<sup></sup>.,10.5195/jmla.2021.962,34285662
+PRISMA族,2022,"Medicina (Kaunas, Lithuania)",Coping Strategies of Healthcare Professionals with Burnout Syndrome: A Systematic Review.,10.3390/medicina58020327,35208650
+PRISMA族,2022,Dental and medical problems,Complications post simple exodontia: A systematic review.,10.17219/dmp/144596,36516334
+偏倚与可重复,2014,JAMA,How to read a systematic review and meta-analysis and apply the results to patient care: users' guides to the medical literature.,10.1001/jama.2014.5559,25005654
+偏倚与可重复,2018,Homeopathy : the journal of the Faculty of Homeopathy,Systematic Review of Plant-Based Homeopathic Basic Research: An Update.,10.1055/s-0038-1639580,29621812
+偏倚与可重复,2019,Annual review of psychology,"How to Do a Systematic Review: A Best Practice Guide for Conducting and Reporting Narrative Reviews, Meta-Analyses, and Meta-Syntheses.",10.1146/annurev-psych-010418-102803,30089228
+偏倚与可重复,2020,Perspectives on psychological science : a journal of the Ass,Transparency and Reproducibility of Meta-Analyses in Psychology: A Meta-Review.,10.1177/1745691620906416,32516081
+偏倚与可重复,2021,Science and engineering ethics,Prevalence of Research Misconduct and Questionable Research Practices: A Systematic Review and Meta-Analysis.,10.1007/s11948-021-00314-9,34189653
+偏倚与可重复,2023,Molecular systems biology,Multisite assessment of reproducibility in high-content cell migration imaging data.,10.15252/msb.202211490,37063090
+偏倚与可重复,2024,American journal of physiology. Heart and circulatory physio,Reduced uterine perfusion pressure as a model for preeclampsia and fetal growth restriction in murine: a systematic review and meta-analysis.,10.1152/ajpheart.00056.2024,38758122
+偏倚与可重复,2024,Stress and health : journal of the International Society for,A systematic review and meta-analysis of the parental stress scale's psychometric properties.,10.1002/smi.3481,39329298
+偏倚与质量,2017,Heart (British Cardiac Society),Graphics and Statistics for Cardiology: Data visualisation for meta-analysis.,10.1136/heartjnl-2016-309685,27810865
+偏倚与质量,2021,Journal of clinical neuroscience : official journal of the N,Absence of small study effects in neurosurgical meta-analyses: A meta-epidemiological study.,10.1016/j.jocn.2021.09.006,34656237
+偏倚与质量,2022,The Journal of manual & manipulative therapy,Treatment-based classification for low back pain: systematic review with meta-analysis.,10.1080/10669817.2021.2024677,35067217
+偏倚与质量,2022,JAMA psychiatry,Family History of Psychiatric Disorders as a Risk Factor for Maternal Postpartum Depression: A Systematic Review and Meta-analysis.,10.1001/jamapsychiatry.2022.2400,35976654
+偏倚与质量,2022,Sleep medicine,Comparative effectiveness of multiple acupuncture therapies for primary insomnia: a systematic review and network meta-analysis of randomized trial.,10.1016/j.sleep.2022.03.012,35405419
+偏倚与质量,2023,Oral diseases,Global prevalence of gingival recession: A systematic review and meta-analysis.,10.1111/odi.14289,35735236
+偏倚与质量,2023,"International journal of surgery (London, England)",Should the reporting certainty of evidence for meta-analysis of observational studies using GRADE be revisited?,10.1097/JS9.0000000000000114,36799825
+偏倚与质量,2023,Research synthesis methods,Robust Bayesian meta-analysis: Model-averaging across complementary publication bias adjustment methods.,10.1002/jrsm.1594,35869696
+偏倚与质量,2023,Open heart,Estimated causal effects of common respiratory infections on cardiovascular risk: a meta-analysis.,10.1136/openhrt-2023-002501,38016788
+偏倚与质量,2023,Archives of physical medicine and rehabilitation,"One-Third of Systematic Reviews in Rehabilitation Applied the Grading of Recommendations Assessment, Development, and Evaluation (GRADE) System to Evaluate Certainty of Evidence: A Meta-Research Study.",10.1016/j.apmr.2022.09.005,36167119
+偏倚与质量,2024,Drugs,Pharmacological Treatments of Temporomandibular Disorders: A Systematic Review Including a Network Meta-Analysis.,10.1007/s40265-023-01971-9,38103150
+偏倚与质量,2024,Restorative dentistry & endodontics,Success rate of direct pulp capping on permanent teeth using bioactive materials: a systematic review and meta-analysis of randomized clinical trials.,10.5395/rde.2024.49.e34,39649532
+偏倚与质量,2024,PloS one,The effects of exercise on neuromuscular function in people with chronic neck pain: A systematic review and meta-analysis.,10.1371/journal.pone.0315817,39700104
+偏倚与质量,2024,Integrative cancer therapies,Chinese Medicines Treatment for Sleep Disturbance in Breast Cancer Survivors: A Network Meta-Analysis.,10.1177/15347354241308857,39704364
+偏倚与质量,2024,Oral diseases,Hypertension in oral lichen planus: A systematic review and meta-analysis.,10.1111/odi.14727,37725328
+偏倚与质量,2025,Clinical reviews in allergy & immunology,Association between COVID-19 and New-Onset Autoimmune Diseases: Updated Systematic Review and Meta-Analysis of 97 Million Individuals.,10.1007/s12016-025-09124-4,41452424
+偏倚与质量,2025,Archives of disease in childhood,Puberty blockers for gender dysphoria in youth: A systematic review and meta-analysis.,10.1136/archdischild-2024-327909,39855724
+偏倚与质量,2025,Behavioural pharmacology,Antidepressant effect or bias? Systematic review and meta-analysis of studies using the forced swimming test.,10.1097/FBP.0000000000000844,40742792
+偏倚与质量,2025,Resuscitation,Oxygen and carbon dioxide targets after cardiac arrest: an updated systematic review.,10.1016/j.resuscitation.2025.110620,40280356
+偏倚与质量,2025,Current pain and headache reports,Low Dose Naltrexone In The Management Of Chronic Pain Syndrome: A Meta-Analysis Of Randomized Controlled Clinical Trials.,10.1007/s11916-025-01411-1,40540205
+偏倚与质量,2025,Cureus,Comparative Efficacy and Tolerability of Tirzepatide Versus Semaglutide at Varying Doses for Weight Loss in Non-diabetic Adults With Obesity: A Network Meta-Analysis of Randomized Controlled Trials.,10.7759/cureus.90335,40978842
+偏倚与质量,2025,The Journal of rheumatology,Conducting a High-Quality Systematic Review.,10.3899/jrheum.2024-1241,40169211
+偏倚与质量,2025,International endodontic journal,Effectiveness of calcium hydroxide compared to hydraulic calcium silicate cements for direct pulp capping in managing deep caries in vital permanent teeth: A systematic review and meta-analysis.,10.1111/iej.14256,40394883
+偏倚与质量,2026,"Diabetes, obesity & metabolism",Lean Mass Changes With Incretin Therapy Versus Lifestyle Intervention: A Systematic Review and Meta-Analysis of Randomised Controlled Trials.,10.1111/dom.70666,41877354
+偏倚与质量,2026,"Sports medicine (Auckland, N.Z.)",The Effect of Carbohydrate Intake on Muscle Hypertrophy: A Systematic Review and Meta-analysis.,10.1007/s40279-025-02341-z,41712097
+剂量反应,2020,The American journal of psychiatry,Dose-Response Meta-Analysis of Antipsychotic Drugs for Acute Schizophrenia.,10.1176/appi.ajp.2019.19010034,31838873
+剂量反应,2020,Journal of the American Heart Association,Potassium Intake and Blood Pressure: A Dose-Response Meta-Analysis of Randomized Controlled Trials.,10.1161/JAHA.119.015719,32500831
+剂量反应,2021,Circulation,Blood Pressure Effects of Sodium Reduction: Dose-Response Meta-Analysis of Experimental Studies.,10.1161/CIRCULATIONAHA.120.050371,33586450
+剂量反应,2022,British journal of sports medicine,"Physical activity as a protective factor for dementia and Alzheimer's disease: systematic review, meta-analysis and quality assessment of cohort and case-control studies.",10.1136/bjsports-2021-104981,35301183
+剂量反应,2022,Schizophrenia bulletin,Antipsychotic-Induced Weight Gain: Dose-Response Meta-Analysis of Randomized Controlled Trials.,10.1093/schbul/sbac001,35137229
+剂量反应,2022,Journal of the American Heart Association,Omega-3 Polyunsaturated Fatty Acids Intake and Blood Pressure: A Dose-Response Meta-Analysis of Randomized Controlled Trials.,10.1161/JAHA.121.025071,35647665
+剂量反应,2023,Journal of the American Heart Association,Association Between Omega-3 Fatty Acid Intake and Dyslipidemia: A Continuous Dose-Response Meta-Analysis of Randomized Controlled Trials.,10.1161/JAHA.123.029512,37264945
+剂量反应,2023,Molecular psychiatry,"Antipsychotic dose, dopamine D2 receptor occupancy and extrapyramidal side-effects: a systematic review and dose-response meta-analysis.",10.1038/s41380-023-02203-y,37537284
+剂量反应,2023,Multiple sclerosis and related disorders,Mobility and balance rehabilitation in multiple sclerosis: A systematic review and dose-response meta-analysis.,10.1016/j.msard.2022.104424,36473240
+剂量反应,2023,Environmental research,Fluoride exposure and cognitive neurodevelopment: Systematic review and dose-response meta-analysis.,10.1016/j.envres.2023.115239,36639015
+剂量反应,2023,European neuropsychopharmacology : the journal of the Europe,Antipsychotic-induced akathisia in adults with acute schizophrenia: A systematic review and dose-response meta-analysis.,10.1016/j.euroneuro.2023.03.015,37075639
+剂量反应,2024,Environmental research,Does fluoride exposure affect thyroid function? A systematic review and dose-response meta-analysis.,10.1016/j.envres.2023.117759,38029816
+剂量反应,2025,CNS drugs,Antipsychotic-Related Prolactin Changes: A Systematic Review and Dose-Response Meta-analysis.,10.1007/s40263-025-01218-z,40830715
+剂量反应,2025,"Hypertension (Dallas, Tex. : 1979)",Magnesium Supplementation and Blood Pressure: A Systematic Review and Meta-Analysis of Randomized Controlled Trials.,10.1161/HYPERTENSIONAHA.125.25129,41000008
+单臂与比例,2013,Journal of epidemiology and community health,Meta-analysis of prevalence.,10.1136/jech-2013-203104,23963506
+单臂与比例,2019,Journal of affective disorders,Prevalence of Hoarding Disorder: A systematic review and meta-analysis.,10.1016/j.jad.2019.06.004,31200169
+单臂与比例,2022,BMC geriatrics,Prevalence of dysphagia and risk of pneumonia and mortality in acute stroke patients: a meta-analysis.,10.1186/s12877-022-02960-5,35562660
+单臂与比例,2023,Aesthetic plastic surgery,Using Freeman-Tukey Double Arcsine Transformation in Meta-analysis of Single Proportions.,10.1007/s00266-022-02977-6,35764810
+单臂与比例,2024,Archives of osteoporosis,Prevalence of postmenopausal osteoporosis in Morocco: a systematic review and meta-analysis.,10.1007/s11657-024-01421-3,39026053
+单臂与比例,2024,European journal of endocrinology,Central diabetes insipidus (vasopressin deficiency) after surgery for pituitary tumours: a systematic review and meta-analysis.,10.1093/ejendo/lvae084,38996052
+单臂与比例,2024,Minerva endocrinology,A meta-analysis of prevalence of diabetic retinopathy in Asia.,10.23736/S2724-6507.21.03585-5,35195381
+单臂与比例,2024,Journal of clinical neuroscience : official journal of the N,Same-day discharge in craniotomy: A systematic review and meta-analysis.,10.1016/j.jocn.2024.06.013,38941918
+单臂与比例,2025,Frontiers in reproductive health,"Global prevalence of preeclampsia, eclampsia, and HELLP syndrome: a systematic review and meta-analysis.",10.3389/frph.2025.1706009,41293035
+单臂与比例,2025,Intensive care medicine,Prevalence and incidence of ICU delirium and pain: a systematic review and meta-analysis.,10.1007/s00134-025-08167-7,41117943
+单臂与比例,2025,Operative dentistry,Clinical Longevity of Complex Direct Posterior Resin Composite and Amalgam Restorations: A Systematic Review and Meta-analysis.,10.2341/24-007-LIT,40458903
+单臂与比例,2026,Frontiers in immunology,Dupilumab treatment outcomes in bullous pemphigoid: a systematic review and single-arm meta-analysis.,10.3389/fimmu.2026.1651543,41727447
+单臂与比例,2026,BMC cancer,Histological transformation in lung cancer: a single-arm meta-analysis and systematic review.,10.1186/s12885-026-16114-y,42163145
+发表偏倚,2014,British journal of sports medicine,The effectiveness of exercise interventions to prevent sports injuries: a systematic review and meta-analysis of randomised controlled trials.,10.1136/bjsports-2013-092538,24100287
+发表偏倚,2015,BMJ (Clinical research ed.),Type 2 diabetes and cancer: umbrella review of meta-analyses of observational studies.,10.1136/bmj.g7607,25555821
+发表偏倚,2018,PloS one,Risk factors for type 2 diabetes mellitus: An exposure-wide umbrella review of meta-analyses.,10.1371/journal.pone.0194127,29558518
+发表偏倚,2019,Neuroscience and biobehavioral reviews,P-curving the fusiform face area: Meta-analyses support the expertise hypothesis.,10.1016/j.neubiorev.2019.07.003,31276714
+发表偏倚,2021,International journal of environmental research and public h,Self-Management Nursing Intervention for Controlling Glucose among Diabetes: A Systematic Review and Meta-Analysis.,10.3390/ijerph182312750,34886488
+发表偏倚,2022,Placenta,The risk factors associated with placenta previa: An umbrella review.,10.1016/j.placenta.2021.10.009,34768164
+发表偏倚,2022,Journal of psychosomatic research,Fatigue severity and avoidance among individuals with chronic disease: A meta-analysis.,10.1016/j.jpsychores.2022.110951,35665612
+发表偏倚,2023,Nature. Mental health,A transdiagnostic meta-analysis of acute augmentations to psychological therapy.,10.1038/s44220-023-00048-6,38665477
+发表偏倚,2024,Contemporary clinical trials,Methods for assessing inverse publication bias of adverse events.,10.1016/j.cct.2024.107646,39084407
+发表偏倚,2025,Medicine,A comprehensive guide to conduct a systematic review and meta-analysis in medical research.,10.1097/MD.0000000000041868,40826741
+发表偏倚,2025,Journal of sport rehabilitation,"How Medial Tibial Stress Syndrome Is Affected by Alignment, Range of Motion, Strength, and Gait Biomechanics: A Systematic Review and Meta-Analysis.",10.1123/jsr.2024-0031,39577407
+异质性估计,2008,Biometrical journal. Biometrische Zeitschrift,Inferences about the between-study variance in meta-analysis with normally distributed outcomes.,10.1002/bimj.200710408,18383448
+异质性估计,2015,Research synthesis methods,Approximate confidence intervals for moment-based estimators of the between-study variance in random effects meta-analysis.,10.1002/jrsm.1162,26287958
+异质性估计,2017,Annals of behavioral medicine : a publication of the Society,Mindfulness Meditation for Chronic Pain: Systematic Review and Meta-analysis.,10.1007/s12160-016-9844-2,27658913
+异质性估计,2019,Statistics in medicine,Clinical heterogeneity in random-effect meta-analysis: Between-study boundary estimate problem.,10.1002/sim.8289,31286537
+异质性估计,2019,Statistics in medicine,A note on the empirical Bayes heterogeneity variance estimator in meta-analysis.,10.1002/sim.8197,31209917
+异质性估计,2019,Research synthesis methods,Statistical properties of methods based on the Q-statistic for constructing a confidence interval for the between-study variance in meta-analysis.,10.1002/jrsm.1336,30589219
+异质性估计,2021,JAMA,Acute Treatments for Episodic Migraine in Adults: A Systematic Review and Meta-analysis.,10.1001/jama.2021.7939,34128998
+异质性估计,2021,Systematic reviews,A likelihood ratio test for the homogeneity of between-study variance in network meta-analysis.,10.1186/s13643-021-01859-3,34886897
+异质性估计,2023,Multivariate behavioral research,Bootstrap-Based Between-Study Heterogeneity Tests in Meta-Analysis.,10.1080/00273171.2021.1997701,35067135
+异质性估计,2024,The Journal of orthopaedic and sports physical therapy,Which Portion of Physiotherapy Treatments' Effect Is Not Attributable to the Specific Effects in People With Musculoskeletal Pain? A Meta-Analysis of Randomized Placebo-Controlled Trials.,10.2519/jospt.2024.12126,38602164
+异质性估计,2026,Progress in neuro-psychopharmacology & biological psychiatry,Association between total cholesterol and depression or depressive symptoms: A systematic review and meta-analysis accounting for comparator comorbidity.,10.1016/j.pnpbp.2026.111896,42607796
+报告规范,2009,BMJ (Clinical research ed.),The PRISMA statement for reporting systematic reviews and meta-analyses of studies that evaluate healthcare interventions: explanation and elaboration.,10.1136/bmj.b2700,19622552
+报告规范,2009,Journal of clinical epidemiology,The PRISMA statement for reporting systematic reviews and meta-analyses of studies that evaluate health care interventions: explanation and elaboration.,10.1016/j.jclinepi.2009.06.006,19631507
+报告规范,2009,PLoS medicine,The PRISMA statement for reporting systematic reviews and meta-analyses of studies that evaluate health care interventions: explanation and elaboration.,10.1371/journal.pmed.1000100,19621070
+报告规范,2015,Systematic reviews,Preferred reporting items for systematic review and meta-analysis protocols (PRISMA-P) 2015 statement.,10.1186/2046-4053-4-1,25554246
+报告规范,2015,Annals of internal medicine,The PRISMA extension statement for reporting of systematic reviews incorporating network meta-analyses of health care interventions: checklist and explanations.,10.7326/M14-2385,26030634
+报告规范,2016,The American journal of sports medicine,Systematic Reviews in Sports Medicine.,10.1177/0363546515580290,25899433
+报告规范,2021,BMJ (Clinical research ed.),The PRISMA 2020 statement: an updated guideline for reporting systematic reviews.,10.1136/bmj.n71,33782057
+报告规范,2021,"International journal of surgery (London, England)",The PRISMA 2020 statement: An updated guideline for reporting systematic reviews.,10.1016/j.ijsu.2021.105906,33789826
+报告规范,2021,BMJ (Clinical research ed.),PRISMA 2020 explanation and elaboration: updated guidance and exemplars for reporting systematic reviews.,10.1136/bmj.n160,33781993
+报告规范,2021,Revista espanola de cardiologia (English ed.),The PRISMA 2020 statement: an updated guideline for reporting systematic reviews.,10.1016/j.rec.2021.07.010,34446261
+报告规范,2021,Journal of clinical epidemiology,The PRISMA 2020 statement: An updated guideline for reporting systematic reviews.,10.1016/j.jclinepi.2021.03.001,33789819
+报告规范,2021,Journal of clinical epidemiology,Updating guidance for reporting systematic reviews: development of the PRISMA 2020 statement.,10.1016/j.jclinepi.2021.02.003,33577987
+报告规范,2022,Studies in health technology and informatics,Quality Assessment of Meta-Analyses on Cervical Cancer.,10.3233/SHTI220111,35673050
+报告规范,2022,Korean journal of radiology,Quality Reporting of Systematic Review and Meta-Analysis According to PRISMA 2020 Guidelines: Results from Recently Published Papers in the <i>Korean Journal of Radiology</i>.,10.3348/kjr.2021.0808,35213097
+报告规范,2023,International journal of molecular sciences,Efficacy of Essential Oils in Relieving Cancer Pain: A Systematic Review and Meta-Analysis.,10.3390/ijms24087085,37108246
+报告规范,2023,Psychiatry research,Prevalence of attention deficit hyperactivity disorder in adults: Umbrella review of evidence generated across the globe.,10.1016/j.psychres.2023.115449,37708807
+报告规范,2023,Zhongguo Zhong yao za zhi = Zhongguo zhongyao zazhi = China ,[Overview of systematic reviews of Chinese herbal injections for sepsis].,10.19540/j.cnki.cjcmm.20230117.501,37282973
+报告规范,2024,The Cleft palate-craniofacial journal : official publication,Protocol Registration.,10.1177/10556656231193544,37533319
+报告规范,2024,Cureus,Effectiveness of Coenzyme Q10 Supplementation in Statin-Induced Myopathy: A Systematic Review.,10.7759/cureus.68316,39350827
+报告规范,2024,Journal of integrative medicine,Acupuncture and moxibustion for irritable bowel syndrome: An umbrella systematic review.,10.1016/j.joim.2023.12.001,38199885
+报告规范,2024,Quality of life research : an international journal of quali,Guideline for reporting systematic reviews of outcome measurement instruments (OMIs): PRISMA-COSMIN for OMIs 2024.,10.1007/s11136-024-03634-y,38980635
+报告规范,2025,Journal of orthopaedic surgery and research,Hip muscle changes in femoroacetabular impingement: a systematic review and meta-analysis.,10.1186/s13018-025-06135-x,40731035
+报告规范,2025,Journal of translational medicine,"Biomarkers for sarcopenia, muscle mass, muscle strength, and physical performance: an umbrella review.",10.1186/s12967-025-06575-3,40506715
+报告规范,2025,Journal of clinical epidemiology,Updating the PRISMA reporting guideline for network meta-analysis: a scoping review.,10.1016/j.jclinepi.2025.111985,40976519
+报告规范,2026,"Behavioral sciences (Basel, Switzerland)",The Effect of Sleep Quality on Academic Performance: A Systematic Review and Meta-Analysis Study.,10.3390/bs16050634,42193513
+效应量与转换,2013,Canadian journal of psychiatry. Revue canadienne de psychiat,"A meta-analysis of cognitive-behavioural therapy for adult depression, alone and in comparison with other treatments.",10.1177/070674371305800702,23870719
+效应量与转换,2013,Journal of autism and developmental disorders,Feeding problems and nutrient intake in children with autism spectrum disorders: a meta-analysis and comprehensive review of the literature.,10.1007/s10803-013-1771-5,23371510
+效应量与转换,2017,Journal of evidence-based medicine,Exercise and sleep: a systematic review of previous meta-analyses.,10.1111/jebm.12236,28276627
+效应量与转换,2020,BMC psychiatry,Emotion dysregulation in adults with attention deficit hyperactivity disorder: a meta-analysis.,10.1186/s12888-020-2442-7,32164655
+效应量与转换,2020,Psychotherapy and psychosomatics,The Efficacy of Light Therapy in the Treatment of Seasonal Affective Disorder: A Meta-Analysis of Randomized Controlled Trials.,10.1159/000502891,31574513
+效应量与转换,2021,The British journal of psychiatry : the journal of mental sc,Safety planning-type interventions for suicide prevention: meta-analysis.,10.1192/bjp.2021.50,35048835
+效应量与转换,2021,Asian nursing research,"Effects of Lavender on Anxiety, Depression, and Physiological Parameters: Systematic Review and Meta-Analysis.",10.1016/j.anr.2021.11.001,34775136
+效应量与转换,2021,Statistics in medicine,Evaluation of various estimators for standardized mean difference in meta-analysis.,10.1002/sim.8781,33180373
+效应量与转换,2022,Psychiatry and clinical neurosciences,Heart rate variability in patients with anxiety disorders: A systematic review and meta-analysis.,10.1111/pcn.13356,35340102
+效应量与转换,2024,Journal of affective disorders,The therapeutic effectiveness of artificial intelligence-based chatbots in alleviation of depressive and anxiety symptoms in short-course treatments: A systematic review and meta-analysis.,10.1016/j.jad.2024.04.057,38631422
+效应量与转换,2024,Journal of bone and mineral metabolism,Effectiveness of calcimimetics on fractures in dialysis patients with secondary hyperparathyroidism: meta-analysis of randomized trials.,10.1007/s00774-024-01500-y,38536478
+效应量与转换,2024,European journal of oral sciences,Probiotics-containing beverages and dental caries: A systematic review and meta-analysis.,10.1111/eos.12980,38451156
+检索方法,2013,British journal of sports medicine,Diagnostic accuracy of clinical tests of the hip: a systematic review with meta-analysis.,10.1136/bjsports-2012-091035,22773321
+检索方法,2016,JBI database of systematic reviews and implementation report,Effectiveness of sleep education programs to improve sleep hygiene and/or sleep quality in college students: a systematic review.,10.11124/JBISRIR-2016-003088,27755323
+检索方法,2017,Palliative medicine,Guidance on Conducting and REporting DElphi Studies (CREDES) in palliative care: Recommendations based on a methodological systematic review.,10.1177/0269216317690685,28190381
+检索方法,2018,Journal of the Medical Library Association : JMLA,"The impact of patient, intervention, comparison, outcome (PICO) as a search strategy tool on literature search quality: a systematic review.",10.5195/jmla.2018.345,30271283
+检索方法,2018,The Journal of rheumatology,A Systematic Review of Quality Measures for Inflammatory Arthritis.,10.3899/jrheum.170157,29142026
+检索方法,2019,CJEM,Community paramedicine: A systematic review of program descriptions and training.,10.1017/cem.2019.14,30885280
+检索方法,2021,Physical therapy in sport : official journal of the Associat,A systematic review on conservative treatment options for OSGOOD-Schlatter disease.,10.1016/j.ptsp.2021.03.002,33744766
+检索方法,2023,Dysphagia,Clinical Predictors of Dysphagia Recovery After Stroke: A Systematic Review.,10.1007/s00455-022-10443-3,35445366
+检索方法,2024,BJOG : an international journal of obstetrics and gynaecolog,Environmental sustainability in obstetrics and gynaecology: A systematic review.,10.1111/1471-0528.17637,37604701
+检索方法,2025,Food & nutrition research,Definitions of ultra-processed foods beyond NOVA: a systematic review and evaluation.,10.29219/fnr.v69.12217,40655201
+检索方法,2026,VASA. Zeitschrift fur Gefasskrankheiten,Exercise training in women with lipedema - A systematic review.,10.1024/0301-1526/a001250,41243294
+特殊设计,2017,Journal of oral rehabilitation,Network meta-analysis.,10.1111/joor.12540,28884859
+特殊设计,2019,Archives of disease in childhood. Fetal and neonatal edition,Network meta-analysis explained.,10.1136/archdischild-2018-315224,30425115
+特殊设计,2020,Annals of emergency medicine,Deconstructing the Network Meta-analysis.,10.1016/j.annemergmed.2020.02.019,32331841
+特殊设计,2021,British journal of sports medicine,Which treatment is most effective for patients with Achilles tendinopathy? A living systematic review with network meta-analysis of 29 randomised controlled trials.,10.1136/bjsports-2019-101872,32522732
+特殊设计,2021,Food chemistry,Red and processed meat consumption and cancer outcomes: Umbrella review.,10.1016/j.foodchem.2021.129697,33838606
+特殊设计,2021,The lancet. Psychiatry,"Dismantling, optimising, and personalising internet cognitive behavioural therapy for depression: a systematic review and component network meta-analysis using individual participant data.",10.1016/S2215-0366(21)00077-8,33957075
+特殊设计,2022,Stroke,"Dosage, Intensity, and Frequency of Language Therapy for Aphasia: A Systematic Review-Based, Individual Participant Data Network Meta-Analysis.",10.1161/STROKEAHA.121.035216,34847708
+特殊设计,2022,Ageing research reviews,Optimal dose and type of exercise to improve cognitive function in older adults: A systematic review and bayesian model-based network meta-analysis of RCTs.,10.1016/j.arr.2022.101591,35182742
+特殊设计,2022,"Methods in molecular biology (Clifton, N.J.)",Living Systematic Reviews.,10.1007/978-1-0716-1566-9_7,34550587
+特殊设计,2023,European urology focus,How To Read a Network Meta-analysis.,10.1016/j.euf.2023.10.018,37925328
+特殊设计,2023,"Lancet (London, England)","Short, medium, and long deferral of umbilical cord clamping compared with umbilical cord milking and immediate clamping at preterm birth: a systematic review and network meta-analysis with individual participant data.",10.1016/S0140-6736(23)02469-8,37977170
+特殊设计,2023,Journal of the American Academy of Dermatology,Comparative efficacy of biologics and oral agents in palmoplantar psoriasis and palmoplantar pustulosis: A systematic review and network meta-analysis of randomized clinical trials.,10.1016/j.jaad.2023.04.043,37121476
+特殊设计,2024,JAMA dermatology,Systemic Immunomodulatory Treatments for Atopic Dermatitis: Living Systematic Review and Network Meta-Analysis Update.,10.1001/jamadermatol.2024.2192,39018058
+特殊设计,2024,Research synthesis methods,Network meta-analysis: Looping back.,10.1002/jrsm.1743,39051411
+特殊设计,2024,JAMA pediatrics,Initial Oxygen Concentration for the Resuscitation of Infants Born at Less Than 32 Weeks' Gestation: A Systematic Review and Individual Participant Data Network Meta-Analysis.,10.1001/jamapediatrics.2024.1848,38913382
+特殊设计,2024,The Journal of orthopaedic and sports physical therapy,The Best Exercise Modality and Dose for Reducing Pain in Adults With Low Back Pain: A Systematic Review With Model-Based Bayesian Network Meta-analysis.,10.2519/jospt.2024.12153,38457134
+特殊设计,2024,Journal of the American Academy of Dermatology,Systemic therapy in treating palmoplantar and scalp psoriasis: A systematic review and network meta-analysis.,10.1016/j.jaad.2023.10.064,37977294
+特殊设计,2024,British journal of anaesthesia,Dose-response relationships of intravenous and perineural dexamethasone as adjuvants to peripheral nerve blocks: a systematic review and model-based network meta-analysis.,10.1016/j.bja.2023.12.021,38281844
+特殊设计,2024,Journal of clinical epidemiology,"Network meta-analysis: a powerful tool for clinicians, decision-makers, and methodologists.",10.1016/j.jclinepi.2024.111537,39307403
+特殊设计,2024,Radiology. Imaging cancer,Highlighting the Benefits and Disadvantages of Individual Participant Data Meta-Analysis in Radiology.,10.1148/rycan.240018,38456788
+特殊设计,2024,BMC medicine,Effects of different types of intermittent fasting on metabolic outcomes: an umbrella review and network meta-analysis.,10.1186/s12916-024-03716-1,39533312
+特殊设计,2025,"Sports medicine (Auckland, N.Z.)",Which Training Intensity Distribution Intervention will Produce the Greatest Improvements in Maximal Oxygen Uptake and Time-Trial Performance in Endurance Athletes? A Systematic Review and Network Meta-analysis of Individual Participant Data.,10.1007/s40279-024-02149-3,39888556
+特殊设计,2025,The British journal of dermatology,Living network meta-analysis to compare nemolizumab against other available targeted systemic treatments for atopic dermatitis.,10.1093/bjd/ljaf166,40334148
+特殊设计,2025,Comprehensive psychiatry,Pharmacological management of gambling disorder: A systematic review and network meta-analysis.,10.1016/j.comppsych.2024.152566,39675219
+统计方法,2002,Statistics in medicine,Quantifying heterogeneity in a meta-analysis.,10.1002/sim.1186,12111919
+统计方法,2014,BMC medical research methodology,The Hartung-Knapp-Sidik-Jonkman method for random effects meta-analysis is straightforward and considerably outperforms the standard DerSimonian-Laird method.,10.1186/1471-2288-14-25,24548571
+统计方法,2016,Parkinsonism & related disorders,Environmental risk factors and Parkinson's disease: An umbrella review of meta-analyses.,10.1016/j.parkreldis.2015.12.008,26739246
+统计方法,2016,BMC medical research methodology,Assessing variability in results in systematic reviews of diagnostic studies.,10.1186/s12874-016-0108-4,26772804
+统计方法,2019,Research synthesis methods,A comparison of heterogeneity variance estimators in simulated random-effects meta-analyses.,10.1002/jrsm.1316,30067315
+统计方法,2019,Statistical methods in medical research,Prediction intervals for random-effects meta-analysis: A confidence distribution approach.,10.1177/0962280218773520,29745296
+统计方法,2020,American journal of orthodontics and dentofacial orthopedics,Prediction interval in random-effects meta-analysis.,10.1016/j.ajodo.2019.12.011,32241366
+统计方法,2021,"Antioxidants (Basel, Switzerland)",Carotenoids and Cognitive Outcomes: A Meta-Analysis of Randomized Intervention Trials.,10.3390/antiox10020223,33540909
+统计方法,2022,Clinical nursing research,Prevalence of Sleep Disturbance in Patients With Cancer: A Systematic Review and Meta-Analysis.,10.1177/10547738221092146,35484919
+统计方法,2022,"Methods in molecular biology (Clifton, N.J.)",Assessing Heterogeneity in Random-Effects Meta-analysis.,10.1007/978-1-0716-1566-9_4,34550584
+统计方法,2022,Research synthesis methods,Cumulative meta-analysis: What works.,10.1002/jrsm.1522,34427058
+统计方法,2022,The British journal of mathematical and statistical psycholo,On the Q statistic with constant weights for standardized mean difference.,10.1111/bmsp.12263,35094381
+统计方法,2023,Psychotherapy research : journal of the Society for Psychoth,Individual behavioral activation in the treatment of depression: A meta analysis.,10.1080/10503307.2023.2197630,37068380
+统计方法,2023,Frontiers in endocrinology,Finerenone in type 2 diabetes and renal outcomes: A random-effects model meta-analysis.,10.3389/fendo.2023.1114894,36742404
+统计方法,2023,Clinical spine surgery,"Data Heterogeneity in Meta-Analyses: Statistical Methods, Interpretation, and Guidance.",10.1097/BSD.0000000000001464,37296492
+统计方法,2024,Clinical oral investigations,Bioactive surface modifications on dental implants: a systematic review and meta-analysis of osseointegration and longevity.,10.1007/s00784-024-05958-y,39392473
+统计方法,2024,Journal of critical care,Inside the black box: Random effects meta-analysis with zero heterogeneity.,10.1016/j.jcrc.2024.154529,38335863
+统计方法,2024,Research synthesis methods,Meta-analysis and partial correlation coefficients: A matter of weights.,10.1002/jrsm.1697,38158609
+统计方法,2024,La Tunisie medicale,We need a Prediction Interval to evaluate the heterogeneity of meta-analyses.,10.62438/tunismed.v102i12.5546,39748678
+统计方法,2025,Anesthesiology,Association between Intraoperative Electroencephalogram Burst Suppression and Postoperative Delirium: A Systematic Review and Meta-analysis.,10.1097/ALN.0000000000005255,39388595
+统计方法,2025,"Medicina (Kaunas, Lithuania)",Oral Probiotics in <i>Acne vulgaris</i>: A Systematic Review and Meta-Analysis of Double-Blind Randomized Clinical Trials.,10.3390/medicina61122152,41470154
+统计方法,2025,Journal of medical Internet research,Evaluating the Effectiveness of Mobile Apps on Medication Adherence for Chronic Conditions: Systematic Review and Meta-Analysis.,10.2196/60822,40743450
+统计方法,2025,Archives of medical science : AMS,Relationship between endometriosis and mental health. A systematic review and meta-analysis.,10.5114/aoms/208502,41403592
+统计方法,2026,JAMA surgery,Whole-Blood vs Component Therapy in Adult Trauma: An Updated Systematic Review and Meta-Analysis.,10.1001/jamasurg.2026.0197,41811314
+统计方法,2026,Journal of the International Society of Sports Nutrition,"Creatine monohydrate for lean mass, strength, and bone density in postmenopausal women: a systematic review and meta-analysis.",10.1080/15502783.2026.2668435,42141930
+缺失数据与零事件,2020,Research synthesis methods,Zero-cell corrections in random-effects meta-analyses.,10.1002/jrsm.1460,32991790
+缺失数据与零事件,2022,Pediatric critical care medicine : a journal of the Society ,Missing Data in Systematic Reviews and Meta-Analysis.,10.1097/PCC.0000000000002988,36165947
+缺失数据与零事件,2023,European heart journal,Diagnostic management of acute pulmonary embolism: a prediction model based on a patient data meta-analysis.,10.1093/eurheartj/ehad417,37452732
+缺失数据与零事件,2024,Clinical oral investigations,How far can we go? A 20-year meta-analysis of dental implant survival rates.,10.1007/s00784-024-05929-3,39305362
+缺失数据与零事件,2025,PloS one,Major adverse cardiac events with haloperidol: A meta-analysis.,10.1371/journal.pone.0326804,40561150
+网状Meta,2017,Internal and emergency medicine,Network meta-analysis: an introduction for clinicians.,10.1007/s11739-016-1583-7,27913917
+网状Meta,2023,"Journal of clinical hypertension (Greenwich, Conn.)","Angiotensin-converting enzyme inhibitor induced cough compared with placebo, and other antihypertensives: A systematic review, and network meta-analysis.",10.1111/jch.14695,37417783
+网状Meta,2023,Brazilian journal of otorhinolaryngology,Efficacy of different oral H<sub>1</sub> antihistamine treatments on allergic rhinitis: a systematic review and network meta-analysis of randomized controlled trials.,10.1016/j.bjorl.2023.03.009,37271114
+网状Meta,2023,BMC oral health,Comparison of therapies of white spot lesions: a systematic review and network meta-analysis.,10.1186/s12903-023-03076-x,37264364
+网状Meta,2023,British journal of anaesthesia,Non-opioid analgesics for the prevention of chronic postsurgical pain: a systematic review and network meta-analysis.,10.1016/j.bja.2023.02.041,37059625
+网状Meta,2024,Journal of clinical sleep medicine : JCSM : official publica,Effects of different types of exercise on sleep quality based on Pittsburgh Sleep Quality Index in middle-aged and older adults: a network meta-analysis.,10.5664/jcsm.11106,38450497
+网状Meta,2024,Pharmacotherapy,Acid-suppressive drugs: A systematic review and network meta-analysis of their nocturnal acid-inhibitory effect.,10.1002/phar.2899,38049205
+网状Meta,2024,BMC urology,Pharmacological non-hormonal treatment options for male infertility: a systematic review and network meta-analysis.,10.1186/s12894-024-01545-1,39075435
+网状Meta,2025,"Hepatology (Baltimore, Md.)",Comparison of pharmacological therapies in metabolic dysfunction-associated steatohepatitis for fibrosis regression and MASH resolution: Systematic review and network meta-analysis.,10.1097/HEP.0000000000001254,39903735
+网状Meta,2025,Psychotherapy and psychosomatics,Comparative Efficacy and Safety of Benzodiazepines in the Treatment of Patients with Generalized Anxiety Disorder: A Systematic Review and Network Meta-Analysis.,10.1159/000546269,40544830
+网状Meta,2025,Frontiers in endocrinology,Traditional Chinese medicine for diabetic peripheral neuropathy: a network meta-analysis.,10.3389/fendo.2025.1596924,40937416
+网状Meta,2025,Scientific reports,An evidence-based comparison of rehabilitation strategies for diastasis recti abdominis in postpartum women: a systematic review and network meta-analysis.,10.1038/s41598-025-22574-2,41224804
+证据合成类型,2017,British journal of sports medicine,"Next-generation systematic reviews: prospective meta-analysis, individual-level data, networks and umbrella reviews.",10.1136/bjsports-2017-097621,28223307
+证据合成类型,2019,Clinics in perinatology,Meta-analysis of Oxygenation Saturation Targeting Trials: Do Infant Subgroups Matter?,10.1016/j.clp.2019.05.003,31345548
+证据合成类型,2021,Journal of clinical epidemiology,Cochrane Rapid Reviews Methods Group offers evidence-informed guidance to conduct rapid reviews.,10.1016/j.jclinepi.2020.10.007,33068715
+证据合成类型,2023,Journal of clinical epidemiology,The problems with systematic reviews: a living systematic review.,10.1016/j.jclinepi.2023.01.011,36796736
+证据合成类型,2023,Nutrients,"Family Mealtimes: A Systematic Umbrella Review of Characteristics, Correlates, Outcomes and Interventions.",10.3390/nu15132841,37447168
+证据合成类型,2024,BMC cancer,Non-genetic factors and breast cancer: an umbrella review of meta-analyses.,10.1186/s12885-024-12641-8,39061008
+证据合成类型,2024,Survey of ophthalmology,The effect of complement C3 or C5 inhibition on geographic atrophy secondary to age-related macular degeneration: A living systematic review and meta-analysis.,10.1016/j.survophthal.2023.11.008,38008405
+证据合成类型,2024,Iranian journal of public health,Investigating the Causes of Neonatal Mortality: An Umbrella Review.,,39430153
+证据合成类型,2024,Intensive care medicine,Assessing palliative care practices in intensive care units and interpreting them using the lens of appropriate care concepts. An umbrella review.,10.1007/s00134-024-07565-7,39141091
+证据合成类型,2025,BMC medicine,Risk factors for developing irritable bowel syndrome: systematic umbrella review of reviews.,10.1186/s12916-025-03930-5,39985070
+诊断准确性,2005,Journal of clinical epidemiology,Bivariate analysis of sensitivity and specificity produces informative summary measures in diagnostic reviews.,10.1016/j.jclinepi.2005.02.022,16168343
+诊断准确性,2014,European journal of gastroenterology & hepatology,Systematic review and bivariate/HSROC random-effect meta-analysis of immunochemical and guaiac-based fecal occult blood tests for colorectal cancer screening.,10.1097/MEG.0000000000000160,25072382
+诊断准确性,2020,Medicine,Comparison of MRI and MRA for the diagnosis of rotator cuff tears: A meta-analysis.,10.1097/MD.0000000000019579,32195972
+诊断准确性,2021,Journal of autism and developmental disorders,Systematic Review and Meta-Analysis of the Clinical Utility of the ADOS-2 and the ADI-R in Diagnosing Autism Spectrum Disorders in Children.,10.1007/s10803-020-04839-z,33475930
+诊断准确性,2022,"Knee surgery, sports traumatology, arthroscopy : official jo",The diagnostic accuracy of clinical tests for anterior cruciate ligament tears are comparable but the Lachman test has been previously overestimated: a systematic review and meta-analysis.,10.1007/s00167-022-06898-4,35150292
+诊断准确性,2022,Frontiers in cellular and infection microbiology,Calprotectin as a diagnostic marker for sepsis: A meta-analysis.,10.3389/fcimb.2022.1045636,36519133
+诊断准确性,2023,JAMA pediatrics,Sensitivity and Specificity of the Modified Checklist for Autism in Toddlers (Original and Revised): A Systematic Review and Meta-analysis.,10.1001/jamapediatrics.2022.5975,36804771
+诊断准确性,2024,Journal of clinical nursing,Early warning scores for sepsis identification and prediction of in-hospital mortality in adults with sepsis: A systematic review and meta-analysis.,10.1111/jocn.17061,38379353
+诊断准确性,2024,The international journal of cardiovascular imaging,Bivariate meta-analysis in diagnostic research.,10.1007/s10554-024-03192-x,39012401
+诊断准确性,2025,Journal of neurology,MoCA and MMSE for the detection of post-stroke cognitive impairment: a comparative diagnostic test accuracy systematic review and meta‑analysis.,10.1007/s00415-025-13146-5,40383729
+贝叶斯与稳健,2003,Psychological science,Fitness effects on the cognitive function of older adults: a meta-analytic study.,10.1111/1467-9280.t01-1-01430,12661673
+贝叶斯与稳健,2014,Biometrics,Robust meta-analytic-predictive priors in clinical trials with historical control information.,10.1111/biom.12242,25355546
+贝叶斯与稳健,2022,Research synthesis methods,Bayesian approaches to fixed effects meta-analysis.,10.1002/jrsm.1566,35485631
+贝叶斯与稳健,2023,Psychological methods,Robust Bayesian meta-analysis: Addressing publication bias with model-averaging.,10.1037/met0000405,35588075
+贝叶斯与稳健,2025,Statistics in medicine,Time-Varying Bayesian Network Meta-Analysis.,10.1002/sim.70160,40662567
+贝叶斯与稳健,2025,PharmacoEconomics,Bayesian Meta-Analysis: A Practical Introduction.,10.1007/s40273-025-01510-2,40488987
+贝叶斯与稳健,2025,Statistical methods in medical research,Meta-analysis with a single study.,10.1177/09622802251380628,41066386
+贝叶斯与稳健,2026,NEJM evidence,Interpreting Evidence with Bayesian Meta-Analysis.,10.1056/EVIDe2600097,41985176
+预测区间,2019,Journal of dentistry,Long-term (10-year) dental implant survival: A systematic review and sensitivity meta-analysis.,10.1016/j.jdent.2019.03.008,30904559
+预测区间,2019,International journal of sports medicine,Peak Oxygen Uptake in Chronic Fatigue Syndrome/Myalgic Encephalomyelitis: A Meta-Analysis.,10.1055/a-0802-9175,30557887
+预测区间,2021,Journal of endodontics,Regenerative Endodontic Procedures for the Treatment of Necrotic Mature Teeth with Apical Periodontitis: A Systematic Review and Meta-analysis of Randomized Controlled Trials.,10.1016/j.joen.2021.03.015,33811981
+预测区间,2022,"Methods in molecular biology (Clifton, N.J.)",Performing Meta-analyses with Very Few Studies.,10.1007/978-1-0716-1566-9_5,34550585
+预测区间,2024,Biology of sport,Effects of lower-limb intermittent pneumatic compression on sports recovery: A systematic review and meta-analysis.,10.5114/biolsport.2024.133665,39416507
+预测区间,2024,International journal of environmental health research,Aseptic versus clean technique during wound management? Systematic review with meta-analysis.,10.1080/09603123.2023.2229758,37399368
+预测区间,2024,BMC public health,The epidemiology of asthma in Mainland China: a systematic review and meta-analysis.,10.1186/s12889-024-20330-1,39434052
+预测区间,2025,Journal of dental research,Statistical Heterogeneity in Oral Health Meta-Analyses.,10.1177/00220345251316279,39962342
+预测区间,2026,Nutrients,Effects of Caffeine-Taurine Co-Supplementation on Exercise Performance: A Systematic Review and Meta-Analysis.,10.3390/nu18203434,42943005
+风险偏倚工具,2022,Journal of clinical medicine,"Dental and Skeletal Effects of Herbst Appliance, Forsus Fatigue Resistance Device, and Class II Elastics-A Systematic Review and Meta-Analysis.",10.3390/jcm11236995,36498570
+风险偏倚工具,2023,Techniques in coloproctology,A network meta-analysis of surgical treatments of complete rectal prolapse.,10.1007/s10151-023-02813-2,37150800
+风险偏倚工具,2023,Journal of clinical periodontology,Free sugars and gingival inflammation: A systematic review and meta-analysis.,10.1111/jcpe.13831,37246336
+风险偏倚工具,2023,"Gut microbiome (Cambridge, England)",Risk of bias assessment tool for systematic review and meta-analysis of the gut microbiome.,10.1017/gmb.2023.12,39295908
+风险偏倚工具,2024,European journal of pediatrics,Shorter versus longer duration of antibiotic treatment in children with bacterial meningitis: a systematic review and meta-analysis.,10.1007/s00431-023-05275-8,37870611
+风险偏倚工具,2024,British journal of cancer,Systemic therapy in the management of metastatic or locally recurrent adenoid cystic carcinoma of the salivary glands: a systematic review of the last decade.,10.1038/s41416-024-02795-4,39097677
+风险偏倚工具,2024,BMJ open,How does communication affect patient safety? Protocol for a systematic review and logic model.,10.1136/bmjopen-2024-085312,38802275
+风险偏倚工具,2025,Physical therapy in sport : official journal of the Associat,Effect of open kinetic chain exercises during the first weeks of anterior cruciate ligament reconstruction rehabilitation: A systematic review and meta-analysis.,10.1016/j.ptsp.2025.02.005,39985872
+风险偏倚工具,2025,International journal of nursing studies,The effectiveness of cultural competence interventions in nursing: A systematic review and meta-analysis.,10.1016/j.ijnurstu.2025.105079,40262376
+风险偏倚工具,2025,"Critical care (London, England)",Effectiveness and safety of prolonged prone positioning in adult patients with acute respiratory distress syndrome (ARDS): a systematic review and meta-analysis.,10.1186/s13054-025-05712-0,41199320
+风险偏倚工具,2025,International nursing review,Interventions to Reduce Compassion Fatigue in Nursing: A Systematic Review and Meta-Analysis of Controlled Studies.,10.1111/inr.70023,40243496

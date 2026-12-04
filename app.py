@@ -1,79 +1,80 @@
+"""MetaMate —— 系统评价与 Meta 分析工作台。
 
+v2.0 相对 v1 的方法学升级（对应改造依据见文档末尾"方法学依据"）
+---------------------------------------------------------------
+1. 支持 10 类证据合成形式：干预性二分类 / 连续型 / 单组率 / 相关系数 /
+   生存 HR / 剂量反应 / 诊断准确性（双变量模型）/ 基因关联 / 网状（间接比较）/
+   伞状综述，不再是"只认 TE+seTE 的通用逆方差合并"。
+2. 统计层补齐方法学必备件：6 种 τ² 估计器、HKSJ 校正 + Röver 调整、
+   预测区间、留一法、累积分析、亚组 + Q_between、Meta 回归、
+   Egger / Begg / Harbord / trim-and-fill / PET-PEESE / 失安全数。
+3. 偏倚风险与证据分级：RoB 2、ROBINS-I、NOS、QUADAS-2、AMSTAR 2、
+   GRADE 自动建议（人工可改）。
+4. 报告合规：PRISMA 2020 流程图、PRISMA-S 检索留痕、PRISMA 条目自检、
+   PRISMA 2020 for Abstracts 摘要模板。
+5. AI 只做"预筛 + 线索"，双人筛选一致性（κ）可量化，数字一律不交给模型生成。
+6. 全流程可导出：Excel 多表、HTML 报告、SVG 矢量图、R 脚本（含多模型对照）。
+
+使用方法：streamlit run app.py
+"""
+
+from __future__ import annotations
+
+import datetime
+import hashlib
+import io
+import json
+import math
 import os
 import re
-import time
-import json
-import hashlib
-import datetime
-import io
+
+import numpy as np
 import pandas as pd
 import streamlit as st
-from Bio import Entrez
-from openai import OpenAI
+
+from metamate import aiassist, effects, figures, quality, searching, stats
+from metamate import xlsx as xlsx_io
 
 # ================= 页面配置 =================
 st.set_page_config(
-    page_title="MetaMate",
+    page_title="MetaMate · 系统评价与 Meta 分析工作台",
     page_icon="🧪",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
 )
 
-# ================= 全局配置 =================
 DATA_DIR = "meta_project"
 os.makedirs(DATA_DIR, exist_ok=True)
 
-ENTREZ_EMAIL = os.getenv("ENTREZ_EMAIL", "your_email@example.com")
-Entrez.email = ENTREZ_EMAIL
+AI_BASE_URL = os.getenv("METAMATE_AI_BASE_URL", "https://api.deepseek.com")
+AI_MODEL = os.getenv("METAMATE_AI_MODEL", "deepseek-chat")
 
-# ========== AI 配置 ==========
-AI_BASE_URL = "https://api.deepseek.com"
-AI_MODEL = "deepseek-v4-flash"
+# ================= Session State =================
+DEFAULTS = {
+    "project": {
+        "name": "", "pico": "", "inclusion": "", "exclusion": "",
+        "databases": ["PubMed"], "search_date": "", "search_query": "",
+        "registration": "", "funding": "", "coi": "", "rob_tool": "",
+        "screening_method": "", "double_extraction": "", "review_type": "干预性系统评价",
+        "framework": "PICO",
+    },
+    "papers": [], "screened": [], "archived": [], "logs": [], "strategies": [],
+    "dedup_stats": {}, "meta_data": None, "ai_results": {}, "dta_data": None,
+}
+for _k, _v in DEFAULTS.items():
+    if _k not in st.session_state:
+        st.session_state[_k] = _v
 
-# ================= Session State 初始化 =================
-if "project" not in st.session_state:
-    st.session_state.project = {
-        "name": "",
-        "pico": "",
-        "inclusion": "",
-        "exclusion": "",
-        "databases": ["PubMed"],
-        "search_date": "",
-        "search_query": "",
-    }
 
-if "papers" not in st.session_state:
-    st.session_state.papers = []
+# ================= 通用工具 =================
+def add_log(action: str, detail: str = "") -> None:
+    st.session_state.logs.append({
+        "时间": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "操作": action, "详情": detail,
+    })
 
-if "screened" not in st.session_state:
-    st.session_state.screened = []
-
-if "meta_data" not in st.session_state:
-    st.session_state.meta_data = None
-
-if "logs" not in st.session_state:
-    st.session_state.logs = []
-
-# 被「移除已标记排除」物理删除的论文归档（用于 PRISMA 数字对齐与找回）
-if "archived" not in st.session_state:
-    st.session_state.archived = []
-
-# ================= 工具函数 =================
-
-# ---------- 颜色区分（纳入/质疑/排除）相关 ----------
-def decision_label(v: str) -> str:
-    """把 AI/复核决策统一成「纳入 / 排除 / 质疑」三色标签。"""
-    v = str(v)
-    if "纳入" in v:
-        return "🟢 纳入"
-    if "排除" in v:
-        return "🔴 排除"
-    if ("判断" in v) or ("质疑" in v) or ("待定" in v):
-        return "🟡 质疑"
-    return "⚪ 未判定"
 
 def decision_css(v: str) -> str:
-    """返回单元格背景 CSS（绿=纳入，红=排除，黄=质疑）。"""
     v = str(v)
     if "纳入" in v:
         return "background-color:#d4edda;color:#155724;font-weight:600;"
@@ -83,745 +84,1419 @@ def decision_css(v: str) -> str:
         return "background-color:#fff3cd;color:#856404;font-weight:600;"
     return "background-color:#f1f3f5;color:#495057;"
 
-def decision_badge_html(v: str) -> str:
-    """返回带底色的 HTML 徽章，用于复核卡片。"""
-    style = decision_css(v) or "background-color:#f1f3f5;color:#495057;"
-    label = decision_label(v)
-    return (
-        f'<span style="{style}padding:2px 12px;border-radius:12px;'
-        f'display:inline-block;font-size:0.9rem;">{label}</span>'
-    )
 
-# ---------- NCBI / 网络请求 限流指数退避重试 ----------
-def entrez_request(func, max_retries: int = 5, base_sleep: float = 1.0, **kwargs):
-    """对 Entrez.esearch/efetch 等调用做封装：
-    命中 429 / 限流 / 超时 / 连接错误时按指数退避自动重试。"""
-    last_err = None
-    for attempt in range(max_retries):
-        try:
-            return func(**kwargs)
-        except Exception as e:
-            last_err = e
-            msg = str(e).lower()
-            is_rate = any(k in msg for k in
-                          ["429", "too many", "rate limit", "ratelimit", "speed limit", "retry-after"])
-            is_transient = any(k in msg for k in
-                               ["timed out", "timeout", "connection", "temporarily", "reset"])
-            if attempt < max_retries - 1 and (is_rate or is_transient):
-                wait = base_sleep * (2 ** attempt)
-                st.warning(f"NCBI 接口{'限流' if is_rate else '暂时不可用'}，{wait:.0f} 秒后自动重试（第 {attempt + 1}/{max_retries} 次）...")
-                time.sleep(wait)
-                continue
-            raise
-    raise last_err
+def decision_label(v: str) -> str:
+    v = str(v)
+    if "纳入" in v:
+        return "🟢 纳入"
+    if "排除" in v:
+        return "🔴 排除"
+    if ("判断" in v) or ("质疑" in v) or ("待定" in v):
+        return "🟡 质疑"
+    return "⚪ 未判定"
 
 
-def add_log(action: str, detail: str = ""):
-    entry = {
-        "time": datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        "action": action,
-        "detail": detail,
-    }
-    st.session_state.logs.append(entry)
+def decision_badge(v: str) -> str:
+    return (f'<span style="{decision_css(v)}padding:2px 12px;border-radius:12px;'
+            f'display:inline-block;font-size:0.9rem;">{decision_label(v)}</span>')
 
-def normalize_title(title: str) -> str:
-    title = title.lower()
-    title = re.sub(r"[^\w\s]", "", title)
-    title = re.sub(r"\s+", " ", title).strip()
-    return title
 
-def deduplicate(papers: list[dict]) -> list[dict]:
-    seen_dois = set()
-    seen_titles = set()
-    unique = []
-    for p in papers:
-        doi = str(p.get("doi", "")).lower().strip()
-        title = normalize_title(p.get("title", ""))
-        if doi and doi in seen_dois:
-            continue
-        if title in seen_titles:
-            continue
-        if doi:
-            seen_dois.add(doi)
-        seen_titles.add(title)
-        unique.append(p)
-    return unique
-
-def search_pubmed(query: str, max_results: int = 200, api_key: str = "") -> list[dict]:
-    """检索 PubMed，支持 NCBI API Key；内置 429/限流 指数退避重试；分批拉取确保稳定性。"""
-    # NCBI 限速：无 API Key 约 3 次/秒，有 API Key 约 10 次/秒
-    req_interval = 0.11 if api_key else 0.34
-    common = {}
-    if api_key:
-        common["api_key"] = api_key
-
+def fmt(x, nd: int = 3) -> str:
     try:
-        # 第一步：esearch 获取 PMID 列表和 WebEnv
-        handle = entrez_request(
-            Entrez.esearch,
-            db="pubmed",
-            term=query,
-            retmax=min(max_results, 10000),  # 最多取 10000，但受 max_results 限制
-            usehistory="y",
-            sort="relevance",
-            **common,
-        )
-        results = Entrez.read(handle)
-        handle.close()
-
-        total_available = int(results["Count"])
-        target_count = min(total_available, max_results)
-        webenv = results["WebEnv"]
-        query_key = results["QueryKey"]
-
-        st.info(f"PubMed 命中 {total_available} 篇，计划拉取前 {target_count} 篇...")
-
-        # 第二步：efetch 分批拉取详情
-        batch_size = 100  # 减小批次，避免超时和限流
-        papers = []
-        
-        # 计算总批次数，用于进度条
-        total_batches = max(1, (target_count + batch_size - 1) // batch_size)
-        
-        progress_bar = st.progress(0)
-        status_text = st.empty()
-
-        for i, start in enumerate(range(0, target_count, batch_size)):
-            current_batch_size = min(batch_size, target_count - start)
-            
-            status_text.text(f"正在拉取第 {i+1}/{total_batches} 批文献 ({start+1}-{start+current_batch_size})...")
-            
-            handle = entrez_request(
-                Entrez.efetch,
-                db="pubmed",
-                rettype="abstract",
-                retmode="xml",
-                retstart=start,
-                retmax=current_batch_size,  # 最后一批可能不足 batch_size
-                webenv=webenv,
-                query_key=query_key,
-                **common,
-            )
-            records = Entrez.read(handle)
-            handle.close()
-
-            batch_papers = []
-            for article in records.get("PubmedArticle", []):
-                pmid = article["MedlineCitation"]["PMID"]
-                art = article["MedlineCitation"]["Article"]
-
-                title = art.get("ArticleTitle", "")
-                abstract = ""
-                if art.get("Abstract"):
-                    for sec in art["Abstract"].get("AbstractText", []):
-                        abstract += str(sec) + " "
-
-                authors = []
-                if art.get("AuthorList"):
-                    for a in art["AuthorList"]:
-                        last = a.get("LastName", "")
-                        fore = a.get("ForeName", "")
-                        if last:
-                            authors.append(f"{last} {fore}".strip())
-
-                journal = art.get("Journal", {}).get("Title", "")
-                pub_date = ""
-                try:
-                    pd_obj = article["MedlineCitation"]["Article"]["Journal"]["JournalIssue"]["PubDate"]
-                    pub_date = f"{pd_obj.get('Year', '')}-{pd_obj.get('Month', '')}-{pd_obj.get('Day', '')}"
-                except Exception:
-                    pub_date = ""
-
-                dois = article.get("PubmedData", {}).get("ArticleIdList", [])
-                doi = ""
-                for d in dois:
-                    if d.attributes.get("IdType") == "doi":
-                        doi = str(d)
-                        break
-
-                batch_papers.append(
-                    {
-                        "pmid": str(pmid),
-                        "title": str(title).strip(),
-                        "abstract": abstract.strip(),
-                        "authors": "; ".join(authors[:5]),
-                        "journal": journal,
-                        "pub_date": pub_date,
-                        "doi": doi,
-                        "ai_decision": "",
-                        "decision_reason": "",
-                        "exclude_reason": "",
-                        "reviewer1": "",
-                        "reviewer2": "",
-                        "final_decision": "",
-                    }
-                )
-            
-            papers.extend(batch_papers)
-            
-            # 更新进度条
-            progress_bar.progress(min(1.0, (i + 1) / total_batches))
-            
-            # 每批之间休息，避免限流
-            if i < total_batches - 1:
-                time.sleep(req_interval)
-
-        status_text.empty()
-        progress_bar.empty()
-        
-        st.success(f"成功拉取 {len(papers)} 篇文献详情。")
-        return papers
-
-    except Exception as e:
-        st.error(f"PubMed 检索失败：{e}")
-        return []
-
-def call_ai_api(api_key: str, prompt: str, model: str = "deepseek-chat",
-                base_url: str = "https://api.deepseek.com/v1", max_retries: int = 4):
-    """通用 AI 调用函数，支持 DeepSeek 和兼容 OpenAI 格式的模型；内置 429/限流 指数退避重试。"""
-    if not api_key:
-        return None
-
-    last_err = None
-    for attempt in range(max_retries):
-        try:
-            client = OpenAI(api_key=api_key, base_url=base_url)
-            resp = client.chat.completions.create(
-                model=model,
-                messages=[
-                    {"role": "system", "content": "你是一个专业的医学科研助手，擅长系统评价和 Meta 分析。请严格按照用户要求的 JSON 格式输出。"},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.2,
-                response_format={"type": "json_object"}  # 强制输出 JSON
-            )
-            content = resp.choices[0].message.content
-            return json.loads(content)
-        except Exception as e:
-            last_err = e
-            msg = str(e).lower()
-            is_rate = any(k in msg for k in ["429", "rate limit", "ratelimit", "too many", "quota", "retry-after"])
-            if attempt < max_retries - 1:
-                wait = (2 ** attempt) * 2  # 2s, 4s, 8s ...
-                if is_rate:
-                    st.warning(f"AI 接口限流，{wait} 秒后自动重试（第 {attempt + 1}/{max_retries} 次）...")
-                time.sleep(wait)
-                continue
-
-    st.error(f"AI 调用失败: {str(last_err)}")
-    return None
-
-def ai_split_topic(api_key: str, topic: str):
-    """AI 智能拆题：输入题目，返回 PICO、纳排标准、检索式"""
-    if not api_key:
-        st.warning("请先在侧边栏填入 API Key")
-        return None
-    
-    prompt = f"""
-    请根据以下研究题目，拆解出标准的 PICO 要素、纳入标准、排除标准以及 PubMed 检索式。
-    研究题目：{topic}
-    
-    请严格以以下 JSON 格式返回，不要包含其他文字：
-    {{
-        "P": "人群描述",
-        "I": "干预措施",
-        "C": "对照措施",
-        "O": "结局指标",
-        "inclusion": "纳入标准（分点列出）",
-        "exclusion": "排除标准（分点列出）",
-        "search_query": "PubMed 检索式（使用 MeSH 词和自由词组合）"
-    }}
-    """
-    return call_ai_api(api_key, prompt)
-
-def ai_screen_papers(api_key: str, papers: list[dict], inclusion: str, exclusion: str) -> list[dict]:
-    """AI 辅助初筛文献"""
-    screened = []
-    if not api_key:
-        st.warning("未检测到 API Key，跳过 AI 筛选，全部标记为需人工判断")
-        for p in papers:
-            screened.append({**p, "ai_decision": "需人工判断", "decision_reason": "无 API Key"})
-        return screened
-
-    progress_bar = st.progress(0)
-    status_text = st.empty()
-    
-    for i, p in enumerate(papers):
-        text = f"标题：{p['title']}\n摘要：{p['abstract'][:800]}"
-        decision = "需人工判断"
-        reason = ""
-
-        try:
-            prompt = f"""
-            你是一个医学系统评价筛选助手。
-            纳入标准：{inclusion}
-            排除标准：{exclusion}
-            
-            请判断以下文献是否可能纳入：
-            {text}
-            
-            请严格以以下 JSON 格式返回：
-            {{
-                "decision": "可能纳入" 或 "可能排除" 或 "需人工判断",
-                "reason": "简短的理由"
-            }}
-            """
-            result = call_ai_api(api_key, prompt)
-            if result:
-                decision = result.get("decision", "需人工判断")
-                reason = result.get("reason", "")
-        except Exception as e:
-            reason = f"AI 错误: {str(e)}"
-
-        screened.append({**p, "ai_decision": decision, "decision_reason": reason})
-        progress_bar.progress((i + 1) / len(papers))
-        status_text.text(f"正在筛选第 {i+1}/{len(papers)} 篇文献...")
-    
-    status_text.empty()
-    progress_bar.empty()
-    return screened
-
-def generate_r_script(df: pd.DataFrame) -> tuple[str, str]:
-    csv_path = os.path.join(DATA_DIR, "meta_data.csv")
-    df.to_csv(csv_path, index=False, encoding="utf-8-sig")
-
-    r_path = os.path.join(DATA_DIR, "meta_analysis.R")
-    script = """
-library(meta)
-data <- read.csv("meta_data.csv", header = TRUE)
-m <- metagen(TE = TE, seTE = seTE, studlab = Study, data = data, sm = "OR", comb.fixed = FALSE, comb.random = TRUE)
-print(m, digits = 3)
-pdf("forest_plot.pdf", width = 10, height = 8)
-forest(m, leftlabs = c("Study"), rightlabs = c("OR", "95% CI"), print.I2 = TRUE, print.pval.Q = TRUE, fontsize = 10)
-dev.off()
-cat("森林图已生成\\n")
-"""
-    with open(r_path, "w", encoding="utf-8") as f:
-        f.write(script)
-    return csv_path, r_path
-
-# ---------- Excel 导出辅助 ----------
-def to_excel_bytes(df: pd.DataFrame, sheet_name: str = "结果") -> bytes:
-    """把 DataFrame 写成真正的 xlsx 字节流（内部自带编码，中文不再乱码）。
-    故意不包 try/except：openpyxl 缺失时直接报错，绝不静默降级回 CSV。"""
-    df = df.loc[:, ~df.columns.duplicated()]
-    buffer = io.BytesIO()
-    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        df.to_excel(writer, index=False, sheet_name=sheet_name)
-        ws = writer.sheets[sheet_name]
-        for idx, col in enumerate(df.columns):
-            try:
-                max_len = int(max(df[col].astype(str).map(len).max(), len(str(col)))) + 2
-            except Exception:
-                max_len = len(str(col)) + 2
-            ws.column_dimensions[ws.cell(row=1, column=idx + 1).column_letter].width = min(max_len, 60)
-    buffer.seek(0)
-    return buffer.getvalue()
-
-XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-
-# ---------- PDF 表格解析（结果缓存，避免每次刷新重跑 pdfplumber）----------
-@st.cache_data(show_spinner="正在解析 PDF 表格...")
-def extract_pdf_tables(file_bytes: bytes):
-    import pdfplumber
-    tables = []
-    with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
-        for i, page in enumerate(pdf.pages):
-            for t in page.extract_tables():
-                if t and len(t) > 1:
-                    df_table = pd.DataFrame(t[1:], columns=t[0])
-                    df_table["source_page"] = i + 1
-                    tables.append(df_table)
-    return tables
+        if x is None or (isinstance(x, float) and (math.isnan(x) or math.isinf(x))):
+            return "—"
+        return f"{float(x):.{nd}f}"
+    except Exception:
+        return str(x)
 
 
-def generate_prisma_draft(papers: list[dict], screened: list[dict], archived: list[dict] | None = None) -> dict:
-    archived = archived or []
-    total_retrieved = len(papers)
-    # 被物理删除的归档论文仍属于"去重后"的一部分，必须计入，保证删与不删数字都对得上
-    unique_after_dedup = len(screened) + len(archived)
-
-    included = sum(1 for s in screened if s.get("final_decision") == "纳入")
-    excluded = (
-        sum(1 for s in screened if s.get("final_decision") == "排除")
-        + len(archived)  # 归档的论文全部按"已排除"计
-    )
-    pending = sum(1 for s in screened if s.get("final_decision") in ("", "待定", "需人工判断"))
-
-    exclude_reasons = {}
-    for s in list(screened) + list(archived):
-        reason = s.get("exclude_reason", "") or s.get("ai_decision", "")
-        if reason:
-            exclude_reasons[reason] = exclude_reasons.get(reason, 0) + 1
-
-    return {
-        "检索获得文献数": total_retrieved,
-        "去重后文献数": unique_after_dedup,
-        "最终纳入": included,
-        "最终排除": excluded,
-        "待定": pending,
-        "已删除归档": len(archived),
-        "排除原因分布": exclude_reasons,
-    }
-
-# ================= 侧边栏 (Sidebar) =================
+# ================= 侧边栏 =================
 with st.sidebar:
     st.title("MetaMate 🧪")
-    st.markdown("Meta 分析工作流辅助工具")
-    
-    # --- API 配置 ---
+    st.caption("系统评价与 Meta 分析工作台 · v2.0")
+
     st.markdown("### 🔑 API 配置")
-    api_key = st.text_input("DeepSeek / OpenAI API Key", type="password", help="请输入你的 API Key，不会保存到服务器")
-    st.caption("推荐使用 DeepSeek，性价比高。Key 仅用于本次会话。")
+    api_key = st.text_input("AI API Key", type="password",
+                            help="用于 AI 拆题与预筛；不填也能完成全部统计与报告功能")
+    ai_model = st.text_input("模型名", value=AI_MODEL)
+    ai_base = st.text_input("API Base URL", value=AI_BASE_URL)
+    ncbi_key = st.text_input("NCBI API Key（可选）", value=os.getenv("NCBI_API_KEY", ""),
+                             type="password",
+                             help="填写后 PubMed 限速从 3 次/秒提升到 10 次/秒")
+    entrez_email = st.text_input("联系邮箱（NCBI 要求）",
+                                 value=os.getenv("ENTREZ_EMAIL", "user@example.com"))
 
-    ncbi_api_key = st.text_input(
-        "NCBI API Key（可选）",
-        value=os.getenv("NCBI_API_KEY", ""),
-        type="password",
-        help="强烈建议填写。无 Key 时 PubMed 接口限速约 3 次/秒；有 Key 可提升至 10 次/秒，并配合自动限流重试。申请地址：https://www.ncbi.nlm.nih.gov/account/settings/",
-    )
-    
-    # --- AI 拆题助手 ---
     st.markdown("---")
-    st.markdown("### ✨ AI 智能助手")
-    auto_topic = st.text_input("输入研究题目", placeholder="例如：他汀类药物对老年人心血管事件的预防作用")
-    if st.button("一键拆解题目", type="primary"):
-        if auto_topic:
-            with st.spinner("AI 正在思考中..."):
-                result = ai_split_topic(api_key, auto_topic)
-                if result:
-                    st.session_state.project["name"] = auto_topic
-                    st.session_state.project["pico"] = f"P: {result['P']}\nI: {result['I']}\nC: {result['C']}\nO: {result['O']}"
-                    st.session_state.project["inclusion"] = result['inclusion']
-                    st.session_state.project["exclusion"] = result['exclusion']
-                    st.session_state.project["search_query"] = result['search_query']
-                    st.success("拆解成功！已自动填充至主界面。")
-                    st.rerun()
-                else:
-                    st.error("拆解失败，请检查 API Key 是否正确。")
-        else:
+    st.markdown("### ✨ AI 拆题")
+    review_type = st.selectbox("系统评价类型", [
+        "干预性系统评价", "观察性（暴露-结局）", "诊断准确性", "预后/预测模型",
+        "患病率/单组率", "剂量反应", "网状 Meta 分析", "伞状综述（Overview）",
+        "质性证据综合", "动物实验（SYRCLE）",
+    ], index=0)
+    framework = st.selectbox("问题框架", list(aiassist.FRAMEWORKS.keys()), index=0)
+    topic = st.text_input("研究题目", placeholder="例如：他汀对老年人主要心血管事件的预防")
+    if st.button("一键拆解题目", type="primary", width="stretch"):
+        if not api_key:
+            st.warning("请先填写 AI API Key")
+        elif not topic.strip():
             st.warning("请输入研究题目")
+        else:
+            with st.spinner("AI 正在拆解…"):
+                r = aiassist.split_topic(api_key, topic, framework=framework,
+                                         review_type=review_type, model=ai_model, base_url=ai_base)
+            if r:
+                pj = st.session_state.project
+                pj["name"] = topic
+                pj["review_type"] = review_type
+                pj["framework"] = framework
+                pj["pico"] = "\n".join(f"{k}: {r.get(k,'')}" for k in ("P", "I", "C", "O", "S")
+                                       if r.get(k))
+                inc = r.get("inclusion", [])
+                exc = r.get("exclusion", [])
+                pj["inclusion"] = "\n".join(inc) if isinstance(inc, list) else str(inc)
+                pj["exclusion"] = "\n".join(exc) if isinstance(exc, list) else str(exc)
+                pj["search_query"] = r.get("pubmed_query", "") or r.get("search_query", "")
+                pj["embase_query"] = r.get("embase_query", "")
+                pj["mesh_terms"] = r.get("mesh_terms", [])
+                pj["search_caveats"] = r.get("search_caveats", "")
+                pj["protocol_notes"] = r.get("protocol_notes", "")
+                add_log("AI 拆题", f"{topic[:40]}（{review_type}）")
+                st.success("拆解完成，已填入项目设置")
+                st.rerun()
+            else:
+                st.error("拆解失败，请检查 API Key 与模型名")
 
-    # --- 项目基本信息 ---
     st.markdown("---")
     st.markdown("### 📝 项目设置")
-    project = st.session_state.project
-    project["name"] = st.text_input("项目名称", value=project["name"] or "新建 Meta 分析项目")
-    project["pico"] = st.text_area("PICO / 研究问题", value=project["pico"], height=100)
-    project["inclusion"] = st.text_area("纳入标准", value=project["inclusion"], height=100)
-    project["exclusion"] = st.text_area("排除标准", value=project["exclusion"], height=100)
-    
-    st.markdown("### 📊 状态概览")
-    col1, col2 = st.columns(2)
-    col1.metric("检索文献", len(st.session_state.papers))
-    col2.metric("已筛选", len(st.session_state.screened))
+    pj = st.session_state.project
+    pj["name"] = st.text_input("项目名称", value=pj.get("name") or "新建 Meta 分析项目")
+    pj["pico"] = st.text_area("PICO / 研究问题", value=pj.get("pico", ""), height=110)
+    pj["inclusion"] = st.text_area("纳入标准", value=pj.get("inclusion", ""), height=90)
+    pj["exclusion"] = st.text_area("排除标准", value=pj.get("exclusion", ""), height=90)
+    with st.expander("注册与合规信息（PRISMA 24–26 条）"):
+        pj["registration"] = st.text_input("注册号（PROSPERO 等）", value=pj.get("registration", ""))
+        pj["rob_tool"] = st.selectbox("偏倚风险工具", [
+            "", "RoB 2", "ROBINS-I", "NOS", "QUADAS-2", "SYRCLE", "AMSTAR 2",
+        ], index=0 if not pj.get("rob_tool") else
+            (["", "RoB 2", "ROBINS-I", "NOS", "QUADAS-2", "SYRCLE", "AMSTAR 2"].index(pj["rob_tool"])
+             if pj.get("rob_tool") in ["", "RoB 2", "ROBINS-I", "NOS", "QUADAS-2", "SYRCLE", "AMSTAR 2"]
+             else 0))
+        pj["screening_method"] = st.text_input("筛选方式说明（如：AI 预筛 + 双人独立复核）",
+                                               value=pj.get("screening_method", ""))
+        pj["double_extraction"] = st.text_input("数据提取方式", value=pj.get("double_extraction", ""))
+        pj["funding"] = st.text_input("资金来源", value=pj.get("funding", ""))
+        pj["coi"] = st.text_input("利益冲突声明", value=pj.get("coi", ""))
 
-    st.info("⚠️ AI 输出仅供参考，所有决策需人工复核。")
+    st.markdown("### 📊 状态")
+    c1, c2 = st.columns(2)
+    c1.metric("检索", len(st.session_state.papers))
+    c2.metric("待筛选", len(st.session_state.screened))
+    st.info("⚠️ AI 输出仅作线索，所有纳入/排除与统计解释须人工确认。")
 
-# ================= 主页面 (Main) =================
+
+# ================= 主界面 =================
 st.title(f"📂 {st.session_state.project['name']}")
-st.markdown("检索 → 去重 → 初筛 → 数据提取 → 统计复现")
+st.caption("检索 → 去重 → 双人筛选 → 数据提取 → 统计合成 → 偏倚与分级 → 报告")
 
-tab1, tab2, tab3, tab4, tab5 = st.tabs(["1. 检索与去重", "2. 文献筛选", "3. 数据提取", "4. 统计复现", "5. 报告与日志"])
+TABS = st.tabs([
+    "① 检索与去重", "② 文献筛选", "③ 数据与效应量", "④ 统计合成",
+    "⑤ 偏倚与 GRADE", "⑥ 报告与导出", "⑦ 方法学参考",
+])
 
-# ---------- 1. 检索与去重 ----------
-with tab1:
-    st.header("PubMed 检索")
+RUNNING_LABEL = {"value": ""}
 
-    query = st.text_area(
-        "检索式",
-        value=st.session_state.project.get("search_query")
-        or "(pneumonia OR COVID-19) AND (myocarditis OR myocardial injury OR cardiac complications)",
-        height=80,
+
+def progress_cb(frac: float, text: str) -> None:
+    RUNNING_LABEL["value"] = text
+
+
+def _build_html_report(project, res, analyses, grade, counts, figmod, logs) -> str:
+    """生成自包含 HTML 报告（图表内嵌为 SVG）。"""
+    title = project.get("name") or "Meta 分析报告"
+    date = datetime.date.today().isoformat()
+    flow = figmod.prisma_flow_svg(counts)
+    funnel = ""
+    methods = figmod.methods_paragraph(project, res, analyses)
+    grade_html = figmod.grade_sentence(grade) if grade else ""
+    logs_df = pd.DataFrame(logs) if logs else pd.DataFrame()
+
+    def df_html(d) -> str:
+        if d is None or len(d) == 0:
+            return "<p class='muted'>（无）</p>"
+        return d.to_html(index=False, classes="tbl", border=0, escape=True)
+
+    prisma_rows = "".join(
+        f"<tr><td>{k}</td><td>{v}</td></tr>" for k, v in counts.items()
     )
-    max_results = st.slider("最大检索数量", 50, 500, 200)
 
-    if st.button("开始检索"):
-        with st.spinner("正在检索 PubMed..."):
-            papers = search_pubmed(query, max_results=max_results, api_key=ncbi_api_key)
-            unique_papers = deduplicate(papers)
-            st.session_state.papers = papers
-            st.session_state.screened = unique_papers
-            st.session_state.project["search_query"] = query
-            st.session_state.project["search_date"] = datetime.date.today().isoformat()
-            add_log("PubMed 检索", f"检索式：{query[:50]}..., 获得: {len(unique_papers)} 篇")
-            st.success(f"检索完成，去重后共 {len(unique_papers)} 篇文献")
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<title>{title}</title>
+<style>
+:root{{--ink:#1f2937;--muted:#6b7280;--line:#e5e7eb;--accent:#2563eb}}
+*{{box-sizing:border-box}}
+body{{margin:0;padding:48px 32px;font-family:"Microsoft YaHei","PingFang SC",sans-serif;
+color:var(--ink);line-height:1.75;background:#fff}}
+.wrap{{max-width:900px;margin:0 auto}}
+h1{{font-size:26px;border-bottom:3px solid var(--accent);padding-bottom:12px;margin-bottom:6px}}
+h2{{font-size:19px;margin-top:36px;padding-left:10px;border-left:4px solid var(--accent)}}
+h3{{font-size:15px;color:#374151;margin-top:22px}}
+.meta{{color:var(--muted);font-size:13px;margin-bottom:28px}}
+table.tbl{{border-collapse:collapse;width:100%;font-size:13px;margin:12px 0}}
+table.tbl th{{background:#f1f5f9;text-align:left;padding:8px 10px;border:1px solid var(--line);font-weight:600}}
+table.tbl td{{padding:7px 10px;border:1px solid var(--line);vertical-align:top}}
+.muted{{color:var(--muted);font-size:13px}}
+.kpi{{display:flex;gap:14px;flex-wrap:wrap;margin:16px 0}}
+.kpi div{{flex:1;min-width:140px;border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:#fafbfc}}
+.kpi b{{display:block;font-size:20px;margin-top:4px}}
+.figure{{border:1px solid var(--line);border-radius:8px;padding:10px;margin:16px 0;overflow:auto;background:#fcfcfd}}
+footer{{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);
+color:var(--muted);font-size:12px}}
+@media print{{body{{padding:0}} .figure{{break-inside:avoid}}}}
+</style></head><body><div class="wrap">
+<h1>{title}</h1>
+<div class="meta">生成日期：{date} ｜ 由 MetaMate 自动生成 ｜ 遵循 PRISMA 2020 报告规范</div>
 
-    if st.session_state.papers:
-        df = pd.DataFrame(st.session_state.papers)
-        st.dataframe(df, use_container_width=True)
+<h2>1 研究问题与纳排标准</h2>
+<h3>PICO</h3><pre style="white-space:pre-wrap;font-family:inherit">{project.get('pico','（未填写）')}</pre>
+<h3>纳入标准</h3><pre style="white-space:pre-wrap;font-family:inherit">{project.get('inclusion','（未填写）')}</pre>
+<h3>排除标准</h3><pre style="white-space:pre-wrap;font-family:inherit">{project.get('exclusion','（未填写）')}</pre>
 
-        st.download_button(
-            "下载检索结果（Excel）",
-            to_excel_bytes(df, "检索结果"),
-            file_name="pubmed_results.xlsx",
-            mime=XLSX_MIME,
-        )
+<h2>2 文献筛选流程（PRISMA 2020）</h2>
+<div class="figure">{flow}</div>
+<h3>计数明细</h3>
+<table class="tbl"><tr><th>指标</th><th>数值</th></tr>{prisma_rows}</table>
+
+<h2>3 统计方法与结果</h2>
+<pre style="white-space:pre-wrap;font-family:inherit;background:#fafbfc;padding:16px;border-radius:8px;border:1px solid var(--line)">{methods}</pre>
+<div class="kpi">
+<div>合并研究数<b>{res.get('k','—')}</b></div>
+<div>I²（异质性）<b>{res.get('I2',0)*100:.1f}%</b></div>
+<div>τ²<b>{res.get('tau2',0):.4f}</b></div>
+<div>P 值<b>{res.get('p', float('nan')):.4f}</b></div>
+</div>
+
+<h2>4 发表偏倚</h2>
+{df_html(pd.DataFrame([{k: v for k, v in analyses.get('egger', {}).items() if not isinstance(v, (list, dict))}]) if analyses.get('egger') else None)}
+
+<h2>5 证据确定性（GRADE）</h2>
+<p>{grade_html or '（未评估）'}</p>
+
+<h2>6 操作日志（可追溯性）</h2>
+{df_html(logs_df)}
+
+<footer>本报告由 MetaMate 生成，统计结果可复现；AI 仅参与文献预筛与文字组织，
+所有纳入决策与数值均需人工核对后方可发表。</footer>
+</div></body></html>"""
 
 
-# ---------- 2. 文献筛选 ----------
-with tab2:
-    st.header("AI 文献初筛")
+def _build_r_script(df, col_te, col_se, col_study, tau_method, model, hksj,
+                    measure, log_scale) -> str:
+    """生成与当前分析设定完全一致的 R 复现脚本（metafor 主、meta 交叉验证）。"""
+    mea_map = {"OR": "OR", "RR": "RR", "RD": "RD", "MD": "MD", "SMD": "SMD",
+               "HR": "HR", "ZCOR": "ZCOR", "SLOPE": "GEN", "logit": "PLO",
+               "FT": "PFT", "PRAW": "PR", "GEN": "GEN"}
+    mea = mea_map.get(str(measure), "GEN")
+    method_map = {"DL": "DL", "REML": "REML", "PM": "PM", "HS": "HS", "SJ": "SJ", "HE": "EB"}
+    r_method = method_map.get(str(tau_method), "DL")
+    sm_line = "" if mea == "GEN" else f', sm = "{mea}"'
+    test_arg = "knha" if hksj else "z"
+    refline = 0
+    return f'''# MetaMate 自动生成 —— 与界面设置一一对应
+# 依赖：install.packages("metafor")   # 交叉验证还需 "meta"
+library(metafor)
 
-    inclusion = st.session_state.project["inclusion"]
-    exclusion = st.session_state.project["exclusion"]
+dat <- read.csv("{DATA_DIR}/meta_data.csv", header = TRUE)
+dat$yi    <- dat${col_te}
+dat$sei   <- dat${col_se}
+dat$study <- dat${col_study}
+dat <- dat[is.finite(dat$yi) & is.finite(dat$sei) & dat$sei > 0, ]
 
-    if st.button("开始 AI 初筛"):
-        if not st.session_state.papers:
-            st.warning("请先完成文献检索")
+# ---- 主分析：{tau_method} 估计器，{test_arg} 检验 ----
+res <- rma(yi = yi, sei = sei, data = dat,
+           method = "{r_method}", test = "{test_arg}")
+print(res)
+print(confint(res))          # τ² 与 I² 的置信区间
+
+# ---- 森林图（含预测区间）----
+pdf("forest_plot.pdf", width = 10, height = max(5, 1.4 + 0.35 * nrow(dat)))
+forest(res, slab = dat$study, header = c("研究", "效应量 [95% CI]"),
+       xlab = "效应量", addpred = TRUE, refline = {refline})
+dev.off()
+
+# ---- 发表偏倚（研究数 ≥10 才有意义）----
+if (nrow(dat) >= 10) {{
+  pdf("funnel_plot.pdf", width = 7, height = 6); funnel(res); dev.off()
+  print(regtest(res, model = "lm"))     # Egger 检验
+  print(ranktest(res))                  # Begg 秩相关
+  print(trimfill(res))                  # trim-and-fill 校正
+}}
+
+# ---- 敏感性分析 ----
+print(leave1out(res))                   # 留一法
+if (nrow(dat) >= 4) print(cumul(res))   # 累积 Meta 分析
+
+# ---- 亚组与 Meta 回归（按需取消注释，替换变量名）----
+# res_sub <- rma(yi, sei, mods = ~ subgroup, data = dat, method = "{r_method}")
+# print(res_sub)
+# res_reg <- rma(yi, sei, mods = ~ year, data = dat, method = "{r_method}")
+# print(res_reg)
+
+# ---- 用 meta 包交叉验证 ----
+# library(meta)
+# m <- metagen(TE = yi, seTE = sei, studlab = study, data = dat{sm_line},
+#              method.tau = "{r_method}", hakn = {str(hksj).upper()},
+#              prediction = TRUE)
+# print(m); forest(m)
+'''
+
+
+# =============================================================================
+# ① 检索与去重
+# =============================================================================
+with TABS[0]:
+    st.header("检索策略与去重")
+
+    col_a, col_b = st.columns([3, 2])
+    with col_a:
+        query = st.text_area("PubMed 检索式", value=st.session_state.project.get("search_query", ""),
+                             height=110,
+                             help="支持 MeSH 与字段标签，如 (\"statins\"[tiab] OR \"hydroxymethylglutaryl-CoA reductase inhibitors\"[MeSH])")
+        if st.session_state.project.get("embase_query"):
+            st.caption("AI 给出的 Embase/Web of Science 版检索式：")
+            st.code(st.session_state.project["embase_query"], language="text")
+    with col_b:
+        max_results = st.slider("最大获取条数", 50, 3000, 300, step=50)
+        d1, d2 = st.columns(2)
+        date_from = d1.text_input("起始日期（YYYY 或 YYYY/MM/DD）", "")
+        date_to = d2.text_input("截止日期", "")
+        pub_types = st.multiselect("出版类型限定（可留空）", [
+            "Randomized Controlled Trial", "Clinical Trial", "Meta-Analysis",
+            "Systematic Review", "Observational Study", "Review",
+        ], default=[])
+        languages = st.multiselect("语种限定", ["eng", "chi", "jpn", "ger", "fre"], default=[])
+
+    # 检索式结构检查
+    chk = searching.validate_pubmed_query(query)
+    if query.strip():
+        if chk["issues"]:
+            for msg in chk["issues"]:
+                st.error(f"检索式问题：{msg}")
+        if chk["warnings"]:
+            with st.expander(f"检索式提示（{len(chk['warnings'])} 条）", expanded=False):
+                for msg in chk["warnings"]:
+                    st.warning(msg)
+        if chk["ok"] and not chk["warnings"]:
+            st.success("检索式结构检查通过")
+
+    b1, b2, b3 = st.columns(3)
+    run_pubmed = b1.button("检索 PubMed", type="primary", width="stretch")
+    run_epmc = b2.button("补充检索 Europe PMC", width="stretch")
+    clear_all = b3.button("清空检索结果", width="stretch")
+
+    if clear_all:
+        st.session_state.papers = []
+        st.session_state.screened = []
+        st.session_state.strategies = []
+        st.session_state.dedup_stats = {}
+        add_log("清空检索结果", "")
+        st.rerun()
+
+    if run_pubmed:
+        if not query.strip():
+            st.warning("请先填写检索式")
         else:
-            with st.spinner("正在进行 AI 初筛..."):
-                screened = ai_screen_papers(
-                    api_key,
-                    st.session_state.screened or st.session_state.papers,
-                    inclusion,
-                    exclusion,
-                )
-                st.session_state.screened = screened
-                add_log("AI 初筛", f"共 {len(screened)} 篇")
-                st.success(f"初筛完成，共 {len(screened)} 篇")
+            bar = st.progress(0.0)
+            txt = st.empty()
+
+            def cb(frac, text):
+                bar.progress(min(1.0, max(0.0, frac)))
+                txt.text(text)
+
+            out = searching.search_pubmed(
+                query, max_results=max_results, api_key=ncbi_key, email=entrez_email,
+                date_from=date_from, date_to=date_to,
+                pub_types=pub_types, languages=languages, progress=cb)
+            bar.empty()
+            txt.empty()
+            if out["ok"]:
+                merged = st.session_state.papers + out["records"]
+                uni, dst = searching.deduplicate(merged)
+                st.session_state.papers = merged
+                st.session_state.screened = uni
+                st.session_state.dedup_stats = dst
+                st.session_state.strategies.append(out["strategy"])
+                st.session_state.project["search_query"] = query
+                st.session_state.project["search_date"] = datetime.date.today().isoformat()
+                add_log("PubMed 检索",
+                        f"命中 {out['total_available']}，获取 {out['fetched']}，去重后 {len(uni)}")
+                st.success(f"检索完成：数据库命中 {out['total_available']} 条，"
+                           f"获取 {out['fetched']} 条，去重后 {len(uni)} 条")
+            else:
+                st.error(out.get("error", "检索失败"))
+
+    if run_epmc:
+        if not query.strip():
+            st.warning("请先填写检索式")
+        else:
+            with st.spinner("正在检索 Europe PMC…"):
+                out = searching.search_europepmc(query, max_results=max_results)
+            if out["ok"]:
+                merged = st.session_state.papers + out["records"]
+                uni, dst = searching.deduplicate(merged)
+                st.session_state.papers = merged
+                st.session_state.screened = uni
+                st.session_state.dedup_stats = dst
+                st.session_state.strategies.append(out["strategy"])
+                add_log("Europe PMC 检索", f"获取 {out['fetched']}，去重后 {len(uni)}")
+                st.success(f"Europe PMC 获取 {out['fetched']} 条，合并去重后共 {len(uni)} 条")
+            else:
+                st.error(out.get("error", "Europe PMC 检索失败"))
+
+    # ---- 结果展示 ----
+    if st.session_state.papers:
+        dst = st.session_state.dedup_stats or {}
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("原始记录", dst.get("input", len(st.session_state.papers)))
+        m2.metric("去重剔除", dst.get("removed", 0))
+        m3.metric("去重后", dst.get("output", len(st.session_state.screened)))
+        m4.metric("数据库数", len(st.session_state.strategies))
+
+        with st.expander("去重明细（PRISMA-S 要求可复现）", expanded=False):
+            st.write(f"按 DOI 剔除 {dst.get('by_doi',0)} 条；"
+                     f"按题名剔除 {dst.get('by_title',0)} 条；"
+                     f"按作者-年份-期刊剔除 {dst.get('by_meta',0)} 条")
+            st.caption("去重规则：DOI 归一化 → 题名标准化（去标点/变音符/HTML 标签）→ "
+                       "短题名补充「首作者+年份+期刊」比对")
+
+        show_cols = [c for c in ("pmid", "title", "first_author", "journal", "year",
+                                 "pub_types", "doi", "source_db")
+                     if c in pd.DataFrame(st.session_state.papers).columns]
+        st.dataframe(pd.DataFrame(st.session_state.papers)[show_cols],
+                     width="stretch", height=320, hide_index=True)
+
+        if st.session_state.strategies:
+            st.markdown(searching.prisma_s_record(st.session_state.strategies, dst))
+
+        flat = pd.DataFrame(st.session_state.papers)
+        st.download_button("下载检索结果（Excel）",
+                           xlsx_io.dataframe_to_xlsx(flat, "检索结果"),
+                           file_name="检索结果.xlsx", mime=xlsx_io.XLSX_MIME)
+    else:
+        st.info("尚未检索。填写检索式后点击「检索 PubMed」，"
+                "或先在侧边栏用 AI 拆题自动生成检索式。")
+
+
+# =============================================================================
+# ② 文献筛选
+# =============================================================================
+with TABS[1]:
+    st.header("AI 预筛 + 人工复核")
+
+    inc = st.session_state.project.get("inclusion", "")
+    exc = st.session_state.project.get("exclusion", "")
+
+    if st.button("开始 AI 预筛", type="primary"):
+        if not st.session_state.screened:
+            st.warning("请先完成检索")
+        elif not api_key:
+            st.warning("AI 预筛需要 API Key；也可跳过此步直接人工筛选")
+        else:
+            bar = st.progress(0.0)
+            txt = st.empty()
+
+            def cb(frac, text):
+                bar.progress(min(1.0, max(0.0, frac)))
+                txt.text(text)
+
+            st.session_state.screened = aiassist.screen_batch(
+                api_key, st.session_state.screened, inc, exc,
+                model=ai_model, base_url=ai_base, progress=cb)
+            bar.empty()
+            txt.empty()
+            add_log("AI 预筛", f"共 {len(st.session_state.screened)} 篇")
+            st.success("预筛完成")
+            st.rerun()
 
     if st.session_state.screened:
-        df_screen = pd.DataFrame(st.session_state.screened)
+        df_s = pd.DataFrame(st.session_state.screened)
 
-        # 颜色区分：AI 初筛结果（纳入=绿 / 排除=红 / 质疑=黄）
-        st.subheader("AI 初筛结果颜色区分")
-        st.caption("🟢 绿色＝建议纳入  🔴 红色＝建议排除  🟡 黄色＝需人工判断/质疑")
+        # ---- 三色统计 ----
+        vals = df_s.get("ai_decision", pd.Series([""] * len(df_s))).astype(str)
+        n_inc = int(vals.str.contains("纳入").sum())
+        n_exc = int(vals.str.contains("排除").sum())
+        n_unk = int((vals.str.contains("判断") | vals.str.contains("质疑")).sum())
+        n_none = int((vals.str.len() == 0).sum())
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("🟢 建议纳入", n_inc)
+        c2.metric("🔴 建议排除", n_exc)
+        c3.metric("🟡 需人工判断", n_unk)
+        c4.metric("⚪ 未判定", n_none)
 
-        if "ai_decision" in df_screen.columns:
-            _color_cols = ["title", "ai_decision", "decision_reason"]
-            _preview = df_screen[[c for c in _color_cols if c in df_screen.columns]].copy()
-            if "title" in _preview.columns:
-                _preview.insert(0, "编号", range(1, len(_preview) + 1))
-                _preview["title"] = _preview["title"].astype(str).str.slice(0, 60)
-            _styled = _preview.style.apply(
-                lambda col: [decision_css(v) for v in col],
-                subset=["ai_decision"],
-            )
-            st.dataframe(_styled, use_container_width=True, hide_index=True)
+        if "ai_confidence" in df_s.columns:
+            low_conf = int((pd.to_numeric(df_s["ai_confidence"], errors="coerce") < 0.6).sum())
+            if low_conf:
+                st.caption(f"其中 {low_conf} 篇 AI 自评置信度 < 0.6，建议优先人工复核")
 
-            # 三色数量看板
-            _vals = df_screen["ai_decision"].astype(str)
-            _n_inc = int(_vals.str.contains("纳入").sum())
-            _n_exc = int(_vals.str.contains("排除").sum())
-            _n_unk = int((_vals.str.contains("判断") | _vals.str.contains("质疑") | _vals.str.contains("待定")).sum())
-            _n_none = int((_vals.str.len() == 0).sum())
-            _c1, _c2, _c3, _c4 = st.columns(4)
-            _c1.metric("🟢 建议纳入", _n_inc)
-            _c2.metric("🔴 建议排除", _n_exc)
-            _c3.metric("🟡 需人工判断", _n_unk)
-            _c4.metric("⚪ 未判定", _n_none)
-            st.progress((_n_inc + _n_exc + _n_unk) / max(len(df_screen), 1))
+        # ---- 预览 ----
+        prev_cols = [c for c in ("title", "ai_decision", "ai_confidence", "decision_reason")
+                     if c in df_s.columns]
+        if prev_cols:
+            preview = df_s[prev_cols].copy()
+            preview.insert(0, "序号", range(1, len(preview) + 1))
+            preview["title"] = preview["title"].astype(str).str.slice(0, 70)
+            styled = preview.style.apply(lambda col: [decision_css(v) for v in col],
+                                        subset=["ai_decision"]) if "ai_decision" in preview.columns else preview
+            st.dataframe(styled, width="stretch", hide_index=True, height=280)
 
+        # ---- AI 稳定性检验 ----
+        with st.expander("AI 预筛稳定性检验（双次独立调用，Cohen's κ）"):
+            st.caption("抽检前 N 篇，让模型独立判断两次并计算一致性。"
+                       "κ 高说明该批文献的判断稳定；κ 低说明需要更多人工介入。")
+            n_sample = st.slider("抽检篇数", 10, 60, 20, step=5)
+            if st.button("运行稳定性检验"):
+                if not api_key:
+                    st.warning("需要 API Key")
+                else:
+                    with st.spinner("正在双次调用…"):
+                        kap = aiassist.dual_screen_agreement(
+                            api_key, st.session_state.screened, inc, exc,
+                            model=ai_model, base_url=ai_base, n_sample=n_sample)
+                    if kap.get("ok"):
+                        st.metric("Cohen's κ", fmt(kap["kappa"]))
+                        st.write(f"一致性等级：{kap['interpretation']}；样本 {kap['sample_size']} 篇")
+                        st.info(kap["note"])
+                        add_log("AI 稳定性检验", f"κ={fmt(kap['kappa'])}，n={kap['sample_size']}")
+                    else:
+                        st.warning(kap.get("message", "无法计算"))
 
+        # ---- 人工复核（分页） ----
         st.subheader("人工复核表")
-        st.markdown(
-            "AI 决策仅供参考，请逐条确认纳入/排除/待定，并填写排除原因。"
-            "复核表分页显示（每页 20 篇），避免几百篇一次性渲染导致卡顿、刷新回顶。"
-        )
+        PAGE = 20
+        total = len(st.session_state.screened)
+        pages = max(1, math.ceil(total / PAGE))
+        st.session_state.setdefault("review_page", 0)
+        st.session_state.review_page = max(0, min(st.session_state.review_page, pages - 1))
 
-        PAGE_SIZE = 20
-        total_screen = len(st.session_state.screened)
-        total_pages = max(1, (total_screen + PAGE_SIZE - 1) // PAGE_SIZE)
-
-        if "review_page" not in st.session_state:
-            st.session_state.review_page = 0
-        if st.session_state.review_page > total_pages - 1:
-            st.session_state.review_page = total_pages - 1
-        if st.session_state.review_page < 0:
-            st.session_state.review_page = 0
-
-        _pc1, _pc2, _pc3 = st.columns([1, 2, 1])
-        with _pc1:
-            if st.button("◀ 上一页", disabled=(st.session_state.review_page <= 0)):
+        pc1, pc2, pc3 = st.columns([1, 2, 1])
+        with pc1:
+            if st.button("◀ 上一页", disabled=st.session_state.review_page <= 0):
                 st.session_state.review_page -= 1
                 st.rerun()
-        with _pc2:
-            st.markdown(
-                "<div style='text-align:center;padding-top:8px;'>"
-                f"第 <b>{st.session_state.review_page + 1}</b> / {total_pages} 页"
-                f"（共 {total_screen} 篇）</div>",
-                unsafe_allow_html=True,
-            )
-        with _pc3:
-            if st.button("下一页 ▶", disabled=(st.session_state.review_page >= total_pages - 1)):
+        with pc2:
+            st.markdown(f"<div style='text-align:center;padding-top:8px'>第 "
+                        f"<b>{st.session_state.review_page + 1}</b> / {pages} 页"
+                        f"（共 {total} 篇）</div>", unsafe_allow_html=True)
+        with pc3:
+            if st.button("下一页 ▶", disabled=st.session_state.review_page >= pages - 1):
                 st.session_state.review_page += 1
                 st.rerun()
 
-        _start = st.session_state.review_page * PAGE_SIZE
-        _end = min(_start + PAGE_SIZE, total_screen)
-        # 用 PMID 作为控件唯一标识：删除论文后行号会平移，PMID 不变，勾选不会错位
-        for idx in range(_start, _end):
+        start = st.session_state.review_page * PAGE
+        end = min(start + PAGE, total)
+        for idx in range(start, end):
             row = st.session_state.screened[idx]
-            _pmid = str(row.get("pmid", idx))
-            with st.expander(f"{idx + 1}. {str(row.get('title', ''))[:120]}"):
-                st.markdown(f"**标题**：{row.get('title', '')}")
-                st.markdown(f"**摘要**：{str(row.get('abstract', ''))[:600]}")
-                st.markdown(
-                    f"**AI 判断**：{decision_badge_html(row.get('ai_decision', ''))}",
-                    unsafe_allow_html=True,
-                )
-                st.markdown(f"**AI 理由**：{row.get('decision_reason', '')}")
+            key_id = str(row.get("pmid") or row.get("doi") or idx)
+            head = f"{idx + 1}. {str(row.get('title',''))[:110]}"
+            with st.expander(head):
+                st.markdown(f"**题名**：{row.get('title','')}")
+                st.markdown(f"**来源**：{row.get('journal','')} · {row.get('year','')} · "
+                            f"{row.get('pub_types','')}")
+                st.markdown(f"**摘要**：{str(row.get('abstract',''))[:1200] or '（无摘要）'}")
+                st.markdown(f"**AI 判断**：{decision_badge(row.get('ai_decision',''))}",
+                            unsafe_allow_html=True)
+                if row.get("decision_reason"):
+                    st.markdown(f"**AI 理由**：{row['decision_reason']}")
+                if row.get("hit_exclusion"):
+                    st.caption("命中排除条目：" + "；".join(map(str, row["hit_exclusion"])))
+                if row.get("ai_confidence") is not None:
+                    st.caption(f"AI 自评置信度：{fmt(row.get('ai_confidence'), 2)}")
 
-                _opts = ["", "纳入", "排除", "待定"]
-                _saved = row.get("final_decision", "") or ""
-                _sel_idx = _opts.index(_saved) if _saved in _opts else 0
-                final = st.selectbox(
-                    "最终决策",
-                    _opts,
-                    index=_sel_idx,
-                    key=f"decision_pmid_{_pmid}",
-                )
-                exclude_reason = st.text_input(
-                    "排除原因",
-                    value=row.get("exclude_reason", ""),
-                    key=f"exclude_pmid_{_pmid}",
-                )
+                opts = ["", "纳入", "排除", "待定"]
+                saved = row.get("final_decision", "") or ""
+                sel = opts.index(saved) if saved in opts else 0
+                fc1, fc2 = st.columns(2)
+                with fc1:
+                    final = st.selectbox("最终决策", opts, index=sel,
+                                         key=f"dec_{key_id}")
+                with fc2:
+                    reason_opts = ["", "非目标人群", "非目标干预", "无对照/设计不符",
+                                   "结局不符", "重复发表", "无法获取全文", "数据不可用"]
+                    saved_r = row.get("exclude_reason", "")
+                    r_idx = reason_opts.index(saved_r) if saved_r in reason_opts else 0
+                    excl_r = st.selectbox("排除原因（结构化）", reason_opts,
+                                          index=r_idx, key=f"exc_{key_id}")
+                other_r = st.text_input("其他排除原因（可空）", value=row.get("other_reason", ""),
+                                        key=f"oth_{key_id}")
 
                 st.session_state.screened[idx]["final_decision"] = final
-                st.session_state.screened[idx]["exclude_reason"] = exclude_reason
+                st.session_state.screened[idx]["exclude_reason"] = excl_r
+                st.session_state.screened[idx]["other_reason"] = other_r
 
-        # ---- 把已标记「排除」的论文物理删除并归档 ----
-        _n_marked_exc = sum(
-            1 for s in st.session_state.screened if s.get("final_decision") == "排除"
-        )
-        _n_archived = len(st.session_state.archived)
-        _rc1, _rc2 = st.columns([3, 1])
-        with _rc1:
-            st.markdown(
-                f"当前标记为 **排除 {_n_marked_exc} 篇**；"
-                f"已删除归档 **{_n_archived} 篇**。"
-                "删除后即从筛选结果、Excel 导出与 PRISMA「最终纳入」中消失，"
-                "但仍计入 PRISMA「最终排除」，数字仍对得上。"
-            )
-        with _rc2:
-            if st.button("移除已标记排除的论文", disabled=(_n_marked_exc == 0), type="secondary"):
-                _removed = [
-                    s for s in st.session_state.screened
-                    if s.get("final_decision") == "排除"
-                ]
-                st.session_state.archived.extend(_removed)
-                st.session_state.screened = [
-                    s for s in st.session_state.screened
-                    if s.get("final_decision") != "排除"
-                ]
-                add_log("移除排除论文", f"删除并归档 {len(_removed)} 篇，剩余 {len(st.session_state.screened)} 篇")
-                st.success(f"已移除并归档 {len(_removed)} 篇排除论文。")
+        # ---- 归档已排除 ----
+        n_marked = sum(1 for s in st.session_state.screened if s.get("final_decision") == "排除")
+        rc1, rc2 = st.columns([3, 1])
+        with rc1:
+            st.markdown(f"当前标记 **排除 {n_marked} 篇**；已归档 **{len(st.session_state.archived)} 篇**。"
+                        "归档后仍计入 PRISMA「排除」计数，保证流程图数字闭合。")
+        with rc2:
+            if st.button("归档已排除论文", disabled=n_marked == 0):
+                moved = [s for s in st.session_state.screened if s.get("final_decision") == "排除"]
+                st.session_state.archived.extend(moved)
+                st.session_state.screened = [s for s in st.session_state.screened
+                                             if s.get("final_decision") != "排除"]
+                add_log("归档排除论文", f"{len(moved)} 篇")
+                st.success(f"已归档 {len(moved)} 篇")
                 st.rerun()
 
-        df_final = pd.DataFrame(st.session_state.screened)
-        st.download_button(
-            "下载筛选结果（Excel）",
-            to_excel_bytes(df_final, "筛选结果"),
-            file_name="screened_results.xlsx",
-            mime=XLSX_MIME,
-        )
+        # ---- 一致性 ----
+        st.subheader("筛选一致性")
+        st.caption("若做过双人独立筛选，可在此录入第一/第二评价者结果并计算 κ。")
+        reviewers = pd.DataFrame({
+            "研究": [str(s.get("title", ""))[:40] for s in st.session_state.screened[:30]],
+            "评价者1": [s.get("reviewer1", "") or s.get("final_decision", "") for s in
+                        st.session_state.screened[:30]],
+            "评价者2": [s.get("reviewer2", "") for s in st.session_state.screened[:30]],
+        })
+        edited = st.data_editor(reviewers, width="stretch", num_rows="fixed",
+                                key="reviewer_editor")
+        if st.button("计算 κ"):
+            a = [x for x in edited["评价者1"].astype(str) if x.strip()]
+            b = [x for x in edited["评价者2"].astype(str) if x.strip()]
+            if len(a) >= 3 and len(a) == len(b):
+                kap = stats.cohen_kappa(a, b)
+                if kap.get("ok"):
+                    st.metric("Cohen's κ", fmt(kap["kappa"]))
+                    st.write(f"{kap['interpretation']}（n={kap['n']}）")
+                    st.info(kap["message"])
+                else:
+                    st.warning(kap.get("message"))
+            else:
+                st.warning("两个评价者列都需填写，且条目数一致（至少 3 条）")
+
+        st.download_button("下载筛选结果（Excel）",
+                           xlsx_io.dataframe_to_xlsx(pd.DataFrame(st.session_state.screened), "筛选结果"),
+                           file_name="筛选结果.xlsx", mime=xlsx_io.XLSX_MIME)
+    else:
+        st.info("请先在「① 检索与去重」完成检索")
 
 
-# ---------- 3. 数据提取 ----------
-with tab3:
-    st.header("数据提取")
+# =============================================================================
+# ③ 数据与效应量
+# =============================================================================
+with TABS[2]:
+    st.header("数据录入与效应量计算")
 
-    st.markdown(
-        "建议上传包含以下字段的 CSV：Study, TE, seTE。"
-        "TE 为效应量，seTE 为标准误。也可上传 PDF 表格进行初步提取。"
-    )
+    KIND = st.selectbox("分析形式", [
+        "干预性 · 二分类（OR/RR/RD）",
+        "干预性 · 连续型（MD/SMD）",
+        "单组率 / 患病率",
+        "相关系数",
+        "生存分析（HR）",
+        "剂量反应",
+        "诊断准确性（双变量模型）",
+        "通用（已有 TE + seTE）",
+    ], index=0)
 
-    uploaded = st.file_uploader("上传 meta_data.csv", type=["csv"])
+    st.caption("方式一：直接粘贴表格（从 Excel 复制，含表头）。"
+               "方式二：下载模板填写后上传。所有效应量由下方算法在本地计算，AI 不参与数值生成。")
 
-    if uploaded:
-        _fid = f"{uploaded.name}:{uploaded.size}"
-        if st.session_state.get("_meta_fid") != _fid:
-            df_meta = pd.read_csv(uploaded)
-            st.session_state.meta_data = df_meta
-            st.session_state["_meta_fid"] = _fid
-            add_log("数据提取", f"上传 meta_data.csv，共 {len(df_meta)} 行")
-        if st.session_state.meta_data is not None:
-            st.dataframe(st.session_state.meta_data, use_container_width=True)
+    def template_for(kind: str) -> pd.DataFrame:
+        if kind.startswith("干预性 · 二分类"):
+            return pd.DataFrame({
+                "Study": ["研究A", "研究B"],
+                "e1": [12, 30], "n1": [120, 210],
+                "e2": [25, 48], "n2": [118, 205],
+                "year": [2020, 2022],
+            })
+        if kind.startswith("干预性 · 连续型"):
+            return pd.DataFrame({
+                "Study": ["研究A", "研究B"],
+                "m1": [8.2, 7.5], "sd1": [2.1, 1.9], "n1": [60, 80],
+                "m2": [9.8, 8.4], "sd2": [2.3, 2.0], "n2": [58, 79],
+                "year": [2020, 2022],
+            })
+        if kind.startswith("单组率"):
+            return pd.DataFrame({
+                "Study": ["研究A", "研究B"], "events": [18, 42],
+                "total": [200, 350], "year": [2020, 2022],
+            })
+        if kind.startswith("相关系数"):
+            return pd.DataFrame({"Study": ["研究A", "研究B"], "r": [0.32, 0.45],
+                                 "n": [120, 210], "year": [2020, 2022]})
+        if kind.startswith("生存"):
+            return pd.DataFrame({"Study": ["研究A", "研究B"], "HR": [0.82, 0.75],
+                                 "ci_low": [0.68, 0.60], "ci_high": [0.99, 0.94],
+                                 "year": [2020, 2022]})
+        if kind.startswith("诊断"):
+            return pd.DataFrame({"Study": ["研究A", "研究B"], "TP": [85, 60],
+                                 "FP": [10, 12], "FN": [15, 9], "TN": [90, 78],
+                                 "year": [2020, 2022]})
+        return pd.DataFrame({"Study": ["研究A", "研究B"], "TE": [-0.32, -0.21],
+                             "seTE": [0.12, 0.09], "year": [2020, 2022]})
 
-    st.subheader("PDF 表格提取")
-    pdf_file = st.file_uploader("上传文献 PDF", type=["pdf"])
+    if KIND.startswith("剂量反应"):
+        st.info("剂量反应需要每个研究多个剂量组，请在下方逐研究录入。")
+        n_study = st.number_input("研究数", 2, 20, 3)
+        dr_doses, dr_cases, dr_totals, dr_labels = [], [], [], []
+        for i in range(int(n_study)):
+            with st.expander(f"研究 {i + 1}", expanded=(i == 0)):
+                c1, c2 = st.columns([2, 3])
+                label = c1.text_input("研究名", f"Study{i+1}", key=f"drl_{i}")
+                doses_txt = c2.text_input("剂量（逗号分隔，首个为参照）", "0, 10, 20, 30",
+                                          key=f"drd_{i}")
+                cases_txt = c1.text_input("事件数（与剂量对应）", "10, 18, 25, 30", key=f"drc_{i}")
+                total_txt = c2.text_input("各剂量组人数", "200, 198, 195, 190", key=f"drt_{i}")
+                try:
+                    dr_doses.append([float(x) for x in doses_txt.split(",") if x.strip()])
+                    dr_cases.append([float(x) for x in cases_txt.split(",") if x.strip()])
+                    dr_totals.append([float(x) for x in total_txt.split(",") if x.strip()])
+                    dr_labels.append(label)
+                except ValueError:
+                    st.error("请用数字并以逗号分隔")
+        if st.button("计算剂量反应斜率"):
+            dr = effects.dose_response(dr_doses, dr_cases, dr_totals, dr_labels)
+            st.session_state.meta_data = pd.DataFrame({
+                "Study": dr["labels"], "TE": dr["yi"], "seTE": dr["sei"],
+            })
+            st.session_state["_meta_measure"] = "SLOPE"
+            st.session_state["_meta_log"] = False
+            st.success(f"有效研究 {dr['n_valid']} 项，已送入统计合成")
+            for n in dr["notes"]:
+                st.caption(n)
 
-    if pdf_file:
-        _pid = f"{pdf_file.name}:{pdf_file.size}"
-        try:
-            # 命中缓存则不重跑 pdfplumber（最重的隐藏卡顿源）
-            tables = extract_pdf_tables(pdf_file.getvalue())
-        except Exception as e:
-            st.error(f"PDF 解析失败：{e}")
-            tables = None
+    elif KIND.startswith("通用"):
+        up = st.file_uploader("上传 CSV（需含 Study, TE, seTE）", type=["csv"], key="up_generic")
+        if up is not None:
+            df = pd.read_csv(up)
+            st.session_state.meta_data = df
+            st.session_state["_meta_measure"] = "GEN"
+            st.session_state["_meta_log"] = False
+            st.dataframe(df, width="stretch", height=260)
 
-        if tables:
-            st.success(f"共提取到 {len(tables)} 个表格")
-            for i, t in enumerate(tables):
-                st.markdown(f"**表格 {i + 1}**")
-                st.dataframe(t, use_container_width=True)
-            if st.session_state.get("_pdf_log_fid") != _pid:
-                add_log("PDF 表格提取", f"提取到 {len(tables)} 个表格")
-                st.session_state["_pdf_log_fid"] = _pid
-        elif tables is not None:
-            st.warning("未提取到表格，请检查 PDF 是否为可解析版本。")
+    else:
+        tpl = template_for(KIND)
+        st.download_button("下载录入模板（CSV）", tpl.to_csv(index=False).encode("utf-8-sig"),
+                           file_name="录入模板.csv", mime="text/csv")
+        raw = st.text_area("粘贴表格（首行为表头，Tab 或逗号分隔）", height=150,
+                           placeholder="Study\te1\tn1\te2\tn2\n研究A\t12\t120\t25\t118")
+        use_paste = st.button("解析粘贴内容")
+        if use_paste and raw.strip():
+            try:
+                sep = "\t" if "\t" in raw.split("\n")[0] else ","
+                df_p = pd.read_csv(io.StringIO(raw.strip()), sep=sep)
+                st.session_state["_pasted_df"] = df_p
+                st.success(f"已解析 {len(df_p)} 行")
+            except Exception as e:
+                st.error(f"解析失败：{e}")
 
+        up = st.file_uploader("或上传 CSV", type=["csv"], key=f"up_{KIND}")
+        df_in = None
+        if up is not None:
+            df_in = pd.read_csv(up)
+        elif st.session_state.get("_pasted_df") is not None:
+            df_in = st.session_state["_pasted_df"]
 
-# ---------- 4. 统计复现 ----------
-with tab4:
-    st.header("生成 R Meta 分析脚本")
+        if df_in is not None:
+            st.dataframe(df_in, width="stretch", height=220)
+            c1, c2 = st.columns(2)
+            with c1:
+                if KIND.startswith("干预性 · 二分类"):
+                    measure = st.radio("效应量", ["OR", "RR", "RD"], horizontal=True)
+                elif KIND.startswith("干预性 · 连续型"):
+                    measure = st.radio("效应量", ["MD", "SMD"], horizontal=True)
+                elif KIND.startswith("单组率"):
+                    measure = st.radio("转换方法", ["logit", "FT", "PRAW"], horizontal=True)
+                elif KIND.startswith("相关系数"):
+                    measure = "ZCOR"
+                elif KIND.startswith("生存"):
+                    measure = "HR"
+                else:
+                    measure = "DTA"
+            with c2:
+                if KIND.startswith("干预性 · 二分类"):
+                    cc = st.number_input("零事件连续性校正量", 0.0, 1.0, 0.5, 0.05)
+                else:
+                    cc = 0.5
 
+            if st.button("计算效应量", type="primary"):
+                try:
+                    labels = df_in["Study"].astype(str).tolist() if "Study" in df_in.columns \
+                        else [f"研究{i+1}" for i in range(len(df_in))]
+                    if KIND.startswith("干预性 · 二分类"):
+                        eff = effects.binary_2x2(df_in["e1"], df_in["n1"], df_in["e2"],
+                                                 df_in["n2"], measure=measure, cc=cc,
+                                                 study_labels=labels)
+                        yi, sei = eff["yi"], eff["sei"]
+                        log_scale = eff["log_scale"]
+                    elif KIND.startswith("干预性 · 连续型"):
+                        eff = effects.continuous(df_in["m1"], df_in["sd1"], df_in["n1"],
+                                                 df_in["m2"], df_in["sd2"], df_in["n2"],
+                                                 measure=measure, study_labels=labels)
+                        yi, sei = eff["yi"], eff["sei"]
+                        log_scale = False
+                    elif KIND.startswith("单组率"):
+                        eff = effects.single_proportion(df_in["events"], df_in["total"],
+                                                        transform=measure, study_labels=labels)
+                        yi, sei = eff["yi"], eff["sei"]
+                        log_scale = False
+                    elif KIND.startswith("相关系数"):
+                        eff = effects.correlation(df_in["r"], df_in["n"], study_labels=labels)
+                        yi, sei = eff["yi"], eff["sei"]
+                        log_scale = False
+                    elif KIND.startswith("生存"):
+                        eff = effects.hazard_ratio_from_ci(df_in["HR"], df_in["ci_low"],
+                                                           df_in["ci_high"], labels)
+                        yi, sei = eff["yi"], eff["sei"]
+                        log_scale = True
+                    else:  # 诊断准确性：数据单独保存，不走通用合并
+                        eff = effects.diagnostic_2x2(df_in["TP"], df_in["FP"], df_in["FN"],
+                                                     df_in["TN"], labels)
+                        st.session_state.dta_data = eff
+                        st.success(f"诊断数据已就绪（{int(np.isfinite(eff['y1']).sum())} 项），"
+                                   "请到「④ 统计合成」运行双变量模型")
+                        for n in eff["notes"]:
+                            st.caption(n)
+                        add_log("诊断四格表", f"{len(labels)} 项")
+                        eff = None  # 标记：本次不做通用逆方差合并
+
+                    if eff is not None:
+                        out = pd.DataFrame({
+                            "Study": labels, "TE": yi, "seTE": sei,
+                            "效应量": [effects.back_transform(v, v, v, measure)[0]
+                                       if log_scale else v for v in yi],
+                            "95%CI下": [effects.back_transform(v, v - 1.96 * s, v - 1.96 * s,
+                                                              measure)[0] if log_scale
+                                       else v - 1.96 * s for v, s in zip(yi, sei)],
+                            "95%CI上": [effects.back_transform(v, v + 1.96 * s, v + 1.96 * s,
+                                                              measure)[0] if log_scale
+                                       else v + 1.96 * s for v, s in zip(yi, sei)],
+                        })
+                        if "year" in df_in.columns:
+                            out["year"] = df_in["year"].values
+                        st.session_state.meta_data = out.rename(
+                            columns={"效应量": "effect", "95%CI下": "ci_low",
+                                     "95%CI上": "ci_high"})
+                        st.session_state["_meta_measure"] = measure
+                        st.session_state["_meta_log"] = log_scale
+                        st.success(f"已计算 "
+                                   f"{int(np.isfinite(np.asarray(yi)).sum())} 项研究的效应量")
+                        if eff.get("notes"):
+                            for n in eff["notes"]:
+                                st.caption(n)
+                        add_log("效应量计算", f"{KIND} / {measure}，{len(labels)} 项")
+                except Exception as e:
+                    st.error(f"计算失败：{e}")
+
+    # 展示当前数据
     if st.session_state.meta_data is not None:
-        # 数据没变就不重复生成、不重复记日志
-        _dfh = hashlib.md5(
-            st.session_state.meta_data.to_csv(index=False).encode("utf-8")
-        ).hexdigest()
-        if st.session_state.get("_r_gen_hash") != _dfh:
-            csv_path, r_path = generate_r_script(st.session_state.meta_data)
-            st.session_state["_r_gen_hash"] = _dfh
-            st.session_state["_r_paths"] = (csv_path, r_path)
-            add_log("统计复现", "已生成 R 脚本和 meta_data.csv")
-        csv_path, r_path = st.session_state["_r_paths"]
+        st.subheader("当前分析数据集")
+        st.dataframe(st.session_state.meta_data, width="stretch", height=280)
+        st.download_button("下载分析数据（Excel）",
+                           xlsx_io.dataframe_to_xlsx(st.session_state.meta_data, "分析数据"),
+                           file_name="分析数据.xlsx", mime=xlsx_io.XLSX_MIME)
 
-        st.success("已生成 R 脚本和数据文件")
-        st.markdown(f"数据文件：`{csv_path}`")
-        st.markdown(f"R 脚本：`{r_path}`")
+    # PDF 表格提取
+    with st.expander("从 PDF 中提取表格（辅助建表）"):
+        pdf_file = st.file_uploader("上传文献 PDF", type=["pdf"], key="pdf_up")
+        if pdf_file is not None:
+            try:
+                import pdfplumber
+                tables = []
+                with pdfplumber.open(io.BytesIO(pdf_file.getvalue())) as pdf:
+                    for i, page in enumerate(pdf.pages):
+                        for t in page.extract_tables():
+                            if t and len(t) > 1:
+                                df_t = pd.DataFrame(t[1:], columns=t[0])
+                                df_t["页码"] = i + 1
+                                tables.append(df_t)
+                if tables:
+                    st.success(f"提取到 {len(tables)} 个表格")
+                    for i, t in enumerate(tables):
+                        st.markdown(f"**表格 {i+1}**")
+                        st.dataframe(t, width="stretch", height=180)
+                else:
+                    st.warning("未提取到表格，可能是扫描版 PDF（需先 OCR）")
+            except Exception as e:
+                st.error(f"PDF 解析失败：{e}")
 
-        with open(r_path, "r", encoding="utf-8") as f:
-            st.code(f.read(), language="r")
 
-        st.info(
-            "请在 RStudio 中安装 `meta` 包，然后运行该脚本生成森林图。"
-            "若纳入研究数量足够，可进一步补充漏斗图、敏感性分析和亚组分析。"
-        )
+# =============================================================================
+# ④ 统计合成
+# =============================================================================
+with TABS[3]:
+    st.header("统计合成")
+
+    if st.session_state.meta_data is None and st.session_state.dta_data is None:
+        st.info("请先在「③ 数据与效应量」录入数据")
     else:
-        st.warning("请先在「数据提取」页面上传 meta_data.csv")
+        # ---- 诊断准确性单独分支 ----
+        if st.session_state.dta_data is not None:
+            st.subheader("诊断准确性：双变量模型")
+            if st.button("运行双变量模型", type="primary"):
+                with st.spinner("拟合中…"):
+                    dta = effects.bivariate_dta(st.session_state.dta_data)
+                if dta.get("ok"):
+                    st.session_state["_dta_result"] = dta
+                else:
+                    st.warning(dta.get("message"))
+            dta_res = st.session_state.get("_dta_result")
+            if dta_res:
+                c1, c2, c3, c4 = st.columns(4)
+                c1.metric("合并敏感度", f"{dta_res['sensitivity']*100:.1f}%",
+                          f"{dta_res['sens_ci'][0]*100:.1f}–{dta_res['sens_ci'][1]*100:.1f}%")
+                c2.metric("合并特异度", f"{dta_res['specificity']*100:.1f}%",
+                          f"{dta_res['spec_ci'][0]*100:.1f}–{dta_res['spec_ci'][1]*100:.1f}%")
+                c3.metric("AUC", fmt(dta_res["auc"]))
+                c4.metric("DOR", fmt(dta_res["dor"]))
+                c5, c6, c7 = st.columns(3)
+                c5.metric("阳性似然比 LR+", fmt(dta_res["lr_pos"], 2))
+                c6.metric("阴性似然比 LR−", fmt(dta_res["lr_neg"], 2))
+                c7.metric("研究数", dta_res["k"])
+                st.caption(f"τ²(敏感度)={fmt(dta_res['tau1'],3)}，"
+                           f"τ²(特异度)={fmt(dta_res['tau2'],3)}，"
+                           f"敏感度-特异度相关 ρ={fmt(dta_res['rho'],3)}")
+                for n in dta_res["notes"]:
+                    st.caption(f"· {n}")
+                add_log("双变量诊断模型", f"Sens={dta_res['sensitivity']:.3f}, "
+                                       f"Spec={dta_res['specificity']:.3f}, AUC={dta_res['auc']:.3f}")
+            st.markdown("---")
+
+        # ---- 主分析配置 ----
+        if st.session_state.meta_data is not None:
+            df = st.session_state.meta_data.copy()
+            cols = df.columns.tolist()
+            measure = st.session_state.get("_meta_measure", "GEN")
+            log_scale = st.session_state.get("_meta_log", measure in ("OR", "RR", "HR", "ZCOR"))
+
+            st.subheader("分析设置")
+            g1, g2, g3, g4 = st.columns(4)
+            with g1:
+                col_te = st.selectbox("效应量列", cols,
+                                      index=cols.index("TE") if "TE" in cols else 0)
+            with g2:
+                col_se = st.selectbox("标准误列", cols,
+                                      index=cols.index("seTE") if "seTE" in cols else min(1, len(cols)-1))
+            with g3:
+                col_study = st.selectbox("研究标签列", cols,
+                                         index=cols.index("Study") if "Study" in cols else 0)
+            with g4:
+                tau_method = st.selectbox("τ² 估计方法", list(stats.TAU2_METHODS.keys()),
+                                          index=1,
+                                          format_func=lambda k: f"{k} — {stats.TAU2_METHODS[k]}")
+
+            g5, g6, g7 = st.columns(3)
+            with g5:
+                model = st.radio("模型", ["random", "fixed"], horizontal=True,
+                                 format_func=lambda x: "随机效应" if x == "random" else "固定效应")
+            with g6:
+                hksj = st.checkbox("HKSJ 校正", value=True,
+                                   help="研究数少时强烈推荐，可显著降低假阳性")
+            with g7:
+                alpha = st.selectbox("显著性水平", [0.05, 0.01], index=0)
+
+            yi = pd.to_numeric(df[col_te], errors="coerce").values
+            sei = pd.to_numeric(df[col_se], errors="coerce").values
+            labels = df[col_study].astype(str).tolist()
+
+            # 数据校验
+            bad = int((~np.isfinite(yi) | ~np.isfinite(sei) | (sei <= 0)).sum())
+            if bad:
+                st.warning(f"{bad} 项研究的效应量或标准误无效，将被自动排除")
+
+            if st.button("运行主分析", type="primary"):
+                res = stats.pool(yi, sei, method=tau_method, model=model,
+                                 hksj=hksj, alpha=alpha)
+                st.session_state["_res"] = res
+                add_log("主分析", f"k={res['k']}，{tau_method}，{model}，"
+                                f"est={fmt(res['estimate'])}")
+
+            res = st.session_state.get("_res")
+            if res:
+                st.subheader("主分析结果")
+                m1, m2, m3, m4 = st.columns(4)
+                if log_scale:
+                    m1.metric("合并效应量", fmt(math.exp(res["estimate"])))
+                    m2.metric("95% CI", f"{fmt(math.exp(res['ci_low']))} – "
+                                       f"{fmt(math.exp(res['ci_high']))}")
+                else:
+                    m1.metric("合并效应量", fmt(res["estimate"]))
+                    m2.metric("95% CI", f"{fmt(res['ci_low'])} – {fmt(res['ci_high'])}")
+                m3.metric("P 值", fmt(res["p"], 4))
+                m4.metric("I²", f"{res['I2']*100:.1f}%")
+
+                n1, n2, n3, n4 = st.columns(4)
+                n1.metric("τ²", fmt(res["tau2"], 4))
+                n2.metric("Q（df）", f"{fmt(res['Q'], 2)}（{res['df']}）")
+                n3.metric("Q 的 P", fmt(res["p_Q"], 4))
+                if math.isfinite(res.get("pi_low", math.nan)):
+                    n4.metric("95% 预测区间",
+                              f"{fmt(res['pi_low'])} – {fmt(res['pi_high'])}")
+                for w in res.get("warn", []):
+                    st.caption(f"· {w}")
+
+                with st.expander("异质性解读"):
+                    for line in stats.heterogeneity_report(res):
+                        st.write("· " + line)
+
+                # 森林图
+                st.markdown("#### 森林图")
+                forest = figures.forest_svg(labels, yi, sei, res,
+                                            measure=measure if measure != "GEN" else "效应量",
+                                            log_scale=log_scale)
+                st.html(forest)
+                st.download_button("下载森林图（SVG 矢量）", forest.encode("utf-8"),
+                                   file_name="森林图.svg", mime="image/svg+xml")
+
+                # 多模型对照
+                with st.expander("多估计器稳健性对照（同一数据，不同 τ² 方法）"):
+                    rows = []
+                    for m in ["DL", "REML", "PM", "HS", "SJ", "HE"]:
+                        r = stats.pool(yi, sei, method=m, model="random", hksj=True)
+                        rows.append({
+                            "τ²方法": m,
+                            "合并效应量": math.exp(r["estimate"]) if log_scale else r["estimate"],
+                            "CI下": math.exp(r["ci_low"]) if log_scale else r["ci_low"],
+                            "CI上": math.exp(r["ci_high"]) if log_scale else r["ci_high"],
+                            "P": r["p"], "τ²": r["tau2"], "I²(%)": r["I2"] * 100,
+                        })
+                    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+                    st.caption("若各估计器结论方向一致，说明结果对方法选择稳健；"
+                               "若方向相反，须在讨论中如实报告这一敏感性。")
+
+                # 敏感性分析
+                st.markdown("#### 敏感性分析")
+                sa1, sa2 = st.columns(2)
+                with sa1:
+                    if st.button("留一法（Leave-one-out）"):
+                        st.session_state["_loo"] = stats.leave_one_out(
+                            yi, sei, method=tau_method, model=model, hksj=hksj)
+                    loo = st.session_state.get("_loo")
+                    if loo:
+                        loo_df = pd.DataFrame(loo)
+                        loo_df["剔除研究"] = [labels[int(i)] for i in loo_df["omitted_index"]]
+                        show = loo_df[["剔除研究", "estimate", "ci_low", "ci_high", "p", "I2"]]
+                        st.dataframe(show, width="stretch", height=240, hide_index=True)
+                        base = res["estimate"]
+                        drift = loo_df["estimate"] - base
+                        worst = loo_df.loc[drift.abs().idxmax()]
+                        st.caption(f"影响最大：剔除「{worst['剔除研究']}」后合并效应量变为 "
+                                   f"{fmt(worst['estimate'])}（原 {fmt(base)}）")
+                with sa2:
+                    if st.button("累积 Meta 分析（按输入顺序）"):
+                        order = None
+                        if "year" in df.columns:
+                            yrs = pd.to_numeric(df["year"], errors="coerce").fillna(9999).values
+                            order = list(np.argsort(yrs))
+                        st.session_state["_cum"] = stats.cumulative(
+                            yi, sei, labels=labels, order=order,
+                            method=tau_method, model=model)
+                    cum = st.session_state.get("_cum")
+                    if cum:
+                        cum_df = pd.DataFrame(cum)[["added", "n_included", "estimate",
+                                                    "ci_low", "ci_high", "p", "I2"]]
+                        st.dataframe(cum_df, width="stretch", height=240, hide_index=True)
+                        st.caption("累积分析展示证据随研究累加的变化，"
+                                   "若效应量随后期研究趋于稳定，说明结论较稳健")
+
+                # 亚组与回归
+                st.markdown("#### 亚组分析与 Meta 回归")
+                cand = [c for c in cols if c not in (col_te, col_se)]
+                sb1, sb2 = st.columns(2)
+                with sb1:
+                    sub_col = st.selectbox("亚组变量（分类）", ["（不适用）"] + cand)
+                    if sub_col != "（不适用）" and st.button("运行亚组分析"):
+                        sg = stats.subgroup(yi, sei, df[sub_col].astype(str).values,
+                                            method=tau_method, model=model, hksj=hksj)
+                        if sg["ok"]:
+                            st.session_state["_subgroup"] = (sg, sub_col)
+                        else:
+                            st.warning(sg["message"])
+                    if st.session_state.get("_subgroup"):
+                        sg, scol = st.session_state["_subgroup"]
+                        st.dataframe(pd.DataFrame(sg["levels"]), width="stretch",
+                                     hide_index=True)
+                        st.write(f"组间差异 Q_between = {fmt(sg['q_between'], 2)}，"
+                                 f"df = {sg['df']}，P = {fmt(sg['p_between'], 4)}")
+                with sb2:
+                    num_cols = [c for c in cand if pd.api.types.is_numeric_dtype(df[c])]
+                    reg_cols = st.multiselect("Meta 回归协变量（数值型）", num_cols)
+                    if reg_cols and st.button("运行 Meta 回归"):
+                        reg = stats.meta_regression(yi, sei,
+                                                    {c: pd.to_numeric(df[c], errors="coerce").values
+                                                     for c in reg_cols}, method="REML")
+                        if reg.get("ok"):
+                            st.dataframe(pd.DataFrame(reg["coefficients"]),
+                                         width="stretch", hide_index=True)
+                            st.caption(f"残余 τ²={fmt(reg['tau2_residual'],4)}，"
+                                       f"R²={fmt(reg['R2'],3)}，"
+                                       f"模型检验 P={fmt(reg['p_model'],4)}")
+                            if reg.get("note"):
+                                st.warning(reg["note"])
+                        else:
+                            st.warning(reg.get("message"))
+
+                # 发表偏倚
+                st.markdown("#### 发表偏倚与小样本效应")
+                pb1, pb2 = st.columns([3, 2])
+                with pb1:
+                    if st.button("运行偏倚检验"):
+                        analyses = st.session_state.setdefault("_analyses", {})
+                        analyses["egger"] = stats.egger_test(yi, sei, alpha=alpha)
+                        analyses["begg"] = stats.begg_test(yi, sei)
+                        analyses["trim_fill"] = stats.trim_and_fill(yi, sei, method=tau_method)
+                        analyses["pet_peese"] = stats.pet_peese(yi, sei)
+                        analyses["fail_safe"] = stats.fail_safe_n(yi, sei)
+                        st.session_state["_analyses"] = analyses
+                    an = st.session_state.get("_analyses", {})
+                    if an.get("egger"):
+                        eg = an["egger"]
+                        if eg.get("ok"):
+                            st.write(f"**Egger 检验**：截距 = {fmt(eg['intercept'])}，"
+                                     f"t = {fmt(eg['t'], 2)}，P = {fmt(eg['p'], 4)}")
+                            if eg.get("suggest_bias"):
+                                st.warning("Egger 检验提示存在小样本效应，"
+                                           "需结合漏斗图与 trim-and-fill 谨慎解读")
+                            if eg.get("message"):
+                                st.caption(eg["message"])
+                        else:
+                            st.caption(eg.get("message"))
+                        bg = an.get("begg", {})
+                        if bg.get("ok"):
+                            st.write(f"**Begg 检验**：Kendall τ = {fmt(bg['kendall_tau'])}, "
+                                     f"z = {fmt(bg['z'], 2)}, P = {fmt(bg['p'], 4)}")
+                        tf = an.get("trim_fill", {})
+                        if tf.get("ok"):
+                            st.write(f"**trim-and-fill**：估计缺失 {tf['missing_estimated']} 项，"
+                                     f"校正前 {fmt(tf['estimate_original'])} → "
+                                     f"校正后 {fmt(tf['estimate_adjusted'])}")
+                        pp = an.get("pet_peese", {})
+                        if pp.get("ok"):
+                            st.write(f"**PET-PEESE**：采用 {pp['selected']}，"
+                                     f"校正效应 {fmt(pp['effect'])}（P = {fmt(pp['p'], 4)}）")
+                        fs = an.get("fail_safe", {})
+                        if fs.get("ok"):
+                            st.write(f"**失安全数**：{fmt(fs['nfs'], 0)}"
+                                     f"（阈值 {fs['threshold']}，"
+                                     f"{'稳健' if fs['robust'] else '不够稳健'}）")
+                with pb2:
+                    funnel = figures.funnel_svg(yi, sei, res, labels=labels)
+                    st.html(funnel)
+                    st.download_button("下载漏斗图（SVG）", funnel.encode("utf-8"),
+                                       file_name="漏斗图.svg", mime="image/svg+xml")
+
+                # R 脚本
+                with st.expander("生成 R 复现脚本（metafor / meta）"):
+                    r_script = _build_r_script(df, col_te, col_se, col_study, tau_method,
+                                               model, hksj, measure, log_scale)
+                    st.code(r_script, language="r")
+                    st.download_button("下载 R 脚本", r_script.encode("utf-8"),
+                                       file_name="meta_analysis.R", mime="text/plain")
 
 
-# ---------- 5. 报告与日志 ----------
-with tab5:
-    st.header("PRISMA 流程图草稿")
+# =============================================================================
+# ⑤ 偏倚与 GRADE
+# =============================================================================
+with TABS[4]:
+    st.header("偏倚风险评价与证据确定性分级")
 
-    if st.session_state.papers and st.session_state.screened:
-        prisma = generate_prisma_draft(
-            st.session_state.papers,
-            st.session_state.screened,
-            st.session_state.archived,
-        )
-        st.json(prisma, expanded=False)
+    sub1, sub2 = st.tabs(["偏倚风险（RoB 2 / ROBINS-I / NOS / QUADAS-2）",
+                          "GRADE 证据确定性"])
 
-        st.markdown("### 方法学段落草稿")
-        draft = (
-            f"本项目检索了 PubMed 数据库，检索式为：{st.session_state.project['search_query'][:100]}...。"
-            f"检索日期为 {st.session_state.project['search_date']}。"
-            f"共检索到 {prisma['检索获得文献数']} 篇文献，去重后剩余 {prisma['去重后文献数']} 篇。"
-            f"经标题/摘要筛选和全文评估后，最终纳入 {prisma['最终纳入']} 篇研究。"
-        )
-        st.markdown(draft)
+    with sub1:
+        tool = st.selectbox("评价工具", ["RoB 2（RCT）", "ROBINS-I（非随机干预）",
+                                        "NOS（观察性）", "QUADAS-2（诊断）"],
+                            index=0)
 
-        st.markdown("### 操作日志")
-        if st.session_state.logs:
-            st.dataframe(
-                pd.DataFrame(st.session_state.logs),
-                use_container_width=True,
-            )
+        if tool.startswith("RoB 2"):
+            domains = quality.ROB2_DOMAINS
+            levels = quality.ROB2_LEVELS
+        elif tool.startswith("ROBINS-I"):
+            domains = quality.ROBINS_DOMAINS
+            levels = quality.ROBINS_LEVELS
+        elif tool.startswith("QUADAS"):
+            domains = quality.QUADAS_DOMAINS
+            levels = ["低风险", "高风险", "不明确"]
         else:
-            st.info("暂无操作日志")
+            domains = {}
+            levels = []
+
+        if domains:
+            st.caption("为每项研究逐领域判定。总体判定按工具官方算法自动汇总。")
+            studies = [str(s.get("title", ""))[:40] for s in st.session_state.screened[:40]]
+            if not studies:
+                studies = ["研究1", "研究2"]
+            n_row = st.number_input("研究数", 1, 40, min(len(studies), 8))
+            default = {d: levels[0] for d in domains}
+            rows = []
+            for i in range(int(n_row)):
+                r = {"研究": studies[i] if i < len(studies) else f"研究{i+1}"}
+                for d in domains:
+                    r[d] = default[d]
+                rows.append(r)
+            edited = st.data_editor(pd.DataFrame(rows), width="stretch",
+                                    num_rows="fixed", key=f"rob_{tool}")
+            if st.button("汇总偏倚风险"):
+                summary_rows = []
+                for _, row in edited.iterrows():
+                    dj = {d: row[d] for d in domains}
+                    if tool.startswith("RoB 2"):
+                        ov = quality.rob2_overall(dj)
+                    elif tool.startswith("ROBINS-I"):
+                        ov = quality.robins_overall(dj)
+                    else:
+                        ov = quality.quadas_overall(dj)
+                    summary_rows.append({"研究": row["研究"], **dj,
+                                         "总体": ov["overall"]})
+                st.session_state["_rob_summary"] = summary_rows
+                add_log("偏倚风险评价", f"{tool}，{len(summary_rows)} 项")
+                st.dataframe(pd.DataFrame(summary_rows), width="stretch",
+                             hide_index=True)
+
+            rs = st.session_state.get("_rob_summary")
+            if rs:
+                svg = figures.rob_traffic_light_svg(
+                    [{"label": r["研究"], "domains": {d: r[d] for d in domains}} for r in rs],
+                    domains)
+                st.html(svg)
+                st.download_button("下载交通灯图（SVG）", svg.encode("utf-8"),
+                                   file_name="偏倚风险交通灯图.svg", mime="image/svg+xml")
+                tally = pd.Series([r["总体"] for r in rs]).value_counts()
+                c = st.columns(max(1, len(tally)))
+                for i, (k, v) in enumerate(tally.items()):
+                    c[i].metric(k, int(v))
+        else:
+            st.caption("NOS 为星级量表：选择 ≤4 星、可比性 ≤2 星、结局 ≤3 星，合计 9 星。")
+            c1, c2, c3 = st.columns(3)
+            sel = c1.slider("选择（0–4）", 0, 4, 3)
+            comp = c2.slider("可比性（0–2）", 0, 2, 1)
+            outc = c3.slider("结局（0–3）", 0, 3, 2)
+            nos = quality.nos_score(sel, comp, outc)
+            st.metric("合计星级", f"{nos['total']} / {nos['max']}", nos["quality"])
+            st.caption(nos["note"])
+
+    with sub2:
+        st.caption("GRADE 分级：RCT 起始为「高」，观察性起始为「低」；"
+                   "五个降级域各可降 1–2 级，观察性研究最多可升 2 级。")
+        g1, g2 = st.columns([2, 3])
+        with g1:
+            design = st.radio("证据来源", ["rct", "observational"], horizontal=True,
+                              format_func=lambda x: "随机试验" if x == "rct" else "观察性研究")
+            rob_lvl = st.selectbox("总体偏倚风险", ["低风险", "有一定风险", "中等风险",
+                                                  "高风险", "严重风险"], index=1)
+            auto = st.button("由当前主分析自动建议降级", width="stretch")
+        with g2:
+            st.caption("自动建议依据：I² 与预测区间 → 不一致性；CI 是否跨无效线 → 不精确性；"
+                       "Egger P<0.10 且 k≥10 → 发表偏倚。间接性仍需人工判断。")
+            res = st.session_state.get("_res")
+            an = st.session_state.get("_analyses", {})
+            if auto and res:
+                g = quality.auto_grade_from_results(res, an.get("egger"),
+                                                    design=design, rob_level=rob_lvl)
+                st.session_state["_grade"] = g
+                st.session_state["_grade_auto"] = g.get("auto_reasons", {})
+            gauto = st.session_state.get("_grade_auto", {})
+            d1 = st.number_input("偏倚风险降级", 0, 2, int(gauto.get("risk_of_bias", 0)))
+            d2 = st.number_input("不一致性降级", 0, 2, int(gauto.get("inconsistency", 0)))
+            d3 = st.number_input("间接性降级", 0, 2, int(gauto.get("indirectness", 0)))
+            d4 = st.number_input("不精确性降级", 0, 2, int(gauto.get("imprecision", 0)))
+            d5 = st.number_input("发表偏倚降级", 0, 2, int(gauto.get("publication_bias", 0)))
+            up1 = st.checkbox("效应量很大（+1）", disabled=(design == "rct"))
+            up2 = st.checkbox("存在剂量反应（+1）", disabled=(design == "rct"))
+            up3 = st.checkbox("混杂会削弱观测效应（+1）", disabled=(design == "rct"))
+
+        grade = quality.grade_certainty(design=design, risk_of_bias=d1, inconsistency=d2,
+                                        indirectness=d3, imprecision=d4,
+                                        publication_bias=d5, large_effect=up1,
+                                        dose_response=up2, plausible_confounding=up3)
+        st.session_state["_grade"] = grade
+        gc1, gc2 = st.columns([1, 3])
+        gc1.metric("证据确定性", grade["level"], grade["symbol"])
+        gc2.write(grade["explanation"])
+        st.info(figures.grade_sentence(grade))
+
+
+# =============================================================================
+# ⑥ 报告与导出
+# =============================================================================
+with TABS[5]:
+    st.header("报告、流程图与导出")
+
+    # ---- PRISMA 计数 ----
+    papers = st.session_state.papers
+    screened = st.session_state.screened
+    archived = st.session_state.archived
+    dst = st.session_state.dedup_stats or {}
+
+    included = sum(1 for s in screened if s.get("final_decision") == "纳入")
+    excluded_ta = sum(1 for s in (screened + archived) if s.get("final_decision") == "排除")
+    counts = {
+        "db_records": dst.get("input", len(papers)),
+        "other_sources": sum(1 for p in papers if p.get("source_db") not in ("PubMed", None)),
+        "duplicates": dst.get("removed", 0),
+        "screened": dst.get("output", len(screened) + len(archived)),
+        "excluded_title_abstract": excluded_ta,
+        "reports_sought": included + sum(1 for s in screened if s.get("final_decision") == "待定"),
+        "reports_not_retrieved": 0,
+        "assessed_fulltext": included + sum(1 for s in screened if s.get("final_decision") == "待定"),
+        "excluded_fulltext": 0,
+        "included_studies": included,
+        "included_reports": included,
+    }
+
+    st.subheader("PRISMA 2020 流程图")
+    flow = figures.prisma_flow_svg(counts)
+    st.html(flow)
+    st.download_button("下载流程图（SVG 矢量，可直接插入论文）", flow.encode("utf-8"),
+                       file_name="PRISMA流程图.svg", mime="image/svg+xml")
+
+    with st.expander("流程图计数明细（用于核对与仲裁）", expanded=False):
+        st.json(counts)
+        st.caption("说明：归档的排除文献仍计入「排除」总数，保证去重后数量 = 纳入 + 排除 + 待定。")
+
+    # ---- 排除原因分布 ----
+    if archived or screened:
+        reasons = []
+        for s in screened + archived:
+            if s.get("final_decision") == "排除":
+                reasons.append(s.get("exclude_reason") or "未填写")
+        if reasons:
+            st.subheader("排除原因分布（PRISMA 16b）")
+            vc = pd.Series(reasons).value_counts()
+            st.dataframe(vc.rename_axis("排除原因").reset_index(name="篇数"),
+                         width="stretch", hide_index=True)
+
+    # ---- 方法学段落 ----
+    res = st.session_state.get("_res")
+    an = st.session_state.get("_analyses", {})
+    grade = st.session_state.get("_grade")
+    if res:
+        st.subheader("方法学与结果段落草稿")
+        para = figures.methods_paragraph(st.session_state.project, res, an)
+        st.markdown(para)
+        if grade:
+            st.markdown(figures.grade_sentence(grade))
+
+        # ---- PRISMA 自检 ----
+        st.subheader("PRISMA 2020 条目自检")
+        checks = aiassist.prisma_self_check(st.session_state.project, res, {
+            "measure": st.session_state.get("_meta_measure"),
+            "sensitivity": st.session_state.get("_loo") or st.session_state.get("_cum"),
+            "egger": an.get("egger"), "grade": grade,
+        })
+        chk_df = pd.DataFrame(checks)
+        n_miss = int((chk_df["状态"] == "缺失").sum())
+        st.metric("缺失条目", n_miss, f"共 {len(chk_df)} 条已检查")
+        st.dataframe(chk_df, width="stretch", hide_index=True, height=300)
+
+        # ---- 讨论草稿 ----
+        with st.expander("生成讨论/结论草稿（AI，仅用真实数字）"):
+            st.caption("所有数值由程序传入，模型只负责组织语言；生成后务必人工修改。")
+            if st.button("生成讨论草稿"):
+                if not api_key:
+                    st.warning("需要 API Key")
+                else:
+                    with st.spinner("撰写中…"):
+                        txt = aiassist.draft_conclusion(
+                            api_key, res, grade, an,
+                            context=st.session_state.project.get("pico", ""),
+                            model=ai_model, base_url=ai_base)
+                    st.session_state["_discussion"] = txt
+            if st.session_state.get("_discussion"):
+                st.markdown(st.session_state["_discussion"])
+
+        # ---- 完整 HTML 报告 ----
+        st.subheader("导出完整报告")
+        if st.button("生成 HTML 报告", type="primary"):
+            html = _build_html_report(st.session_state.project, res, an, grade,
+                                      counts, figures, st.session_state.logs)
+            st.session_state["_report_html"] = html
+            st.success("报告已生成")
+        if st.session_state.get("_report_html"):
+            st.download_button("下载 HTML 报告", st.session_state["_report_html"].encode("utf-8"),
+                               file_name="Meta分析报告.html", mime="text/html")
     else:
-        st.info("请先完成检索和筛选，再生成报告草稿")
+        st.info("请先完成「④ 统计合成」，再生成报告")
+
+    # ---- 全数据导出 ----
+    st.subheader("全数据导出")
+    sheets = {}
+    if st.session_state.papers:
+        sheets["检索记录"] = pd.DataFrame(st.session_state.papers)
+    if st.session_state.screened:
+        sheets["筛选结果"] = pd.DataFrame(st.session_state.screened)
+    if st.session_state.archived:
+        sheets["归档排除"] = pd.DataFrame(st.session_state.archived)
+    if st.session_state.meta_data is not None:
+        sheets["分析数据"] = st.session_state.meta_data
+    if res:
+        sheets["主分析"] = pd.DataFrame([{k: v for k, v in res.items()
+                                        if not isinstance(v, (list, dict))}])
+    if an.get("egger"):
+        sheets["偏倚检验"] = pd.DataFrame([{k: v for k, v in an["egger"].items()
+                                          if not isinstance(v, (list, dict))}])
+    if st.session_state.logs:
+        sheets["操作日志"] = pd.DataFrame(st.session_state.logs)
+    if sheets:
+        st.download_button("下载全部数据（Excel 多表）",
+                           xlsx_io.multi_sheet_xlsx(sheets),
+                           file_name="MetaMate全部数据.xlsx", mime=xlsx_io.XLSX_MIME)
+    else:
+        st.caption("暂无可导出数据")
+
+
+
+# =============================================================================
+# ⑦ 方法学参考
+# =============================================================================
+with TABS[6]:
+    st.header("方法学参考与自查")
+
+    st.subheader("支持的证据合成形式")
+    st.dataframe(pd.DataFrame([
+        {"分析形式": "干预性 · 二分类", "效应量": "OR / RR / RD", "适用场景": "RCT、队列的比较干预效果"},
+        {"分析形式": "干预性 · 连续型", "效应量": "MD / SMD(Hedges g)", "适用场景": "量表、实验室指标"},
+        {"分析形式": "单组率", "效应量": "logit / Freeman-Tukey", "适用场景": "患病率、单臂试验缓解率"},
+        {"分析形式": "相关系数", "效应量": "Fisher z", "适用场景": "关联强度、心理测量"},
+        {"分析形式": "生存分析", "效应量": "HR（log 尺度）", "适用场景": "肿瘤、心血管结局"},
+        {"分析形式": "剂量反应", "效应量": "每单位剂量斜率", "适用场景": "营养、药物剂量梯度"},
+        {"分析形式": "诊断准确性", "效应量": "敏感度/特异度双变量", "适用场景": "诊断试验、筛查工具"},
+        {"分析形式": "网状（间接比较）", "效应量": "Bucher 法", "适用场景": "无直接头对头证据"},
+        {"分析形式": "伞状综述", "效应量": "引用已有 SR/MA", "适用场景": "同一主题多结局汇总"},
+    ]), width="stretch", hide_index=True)
+
+    st.subheader("方法学要点清单")
+    st.markdown("""
+**异质性**
+- I² 只是描述性指标，不能替代对临床与方法学异质性的判断。
+- 研究数 ≥3 时应报告 95% 预测区间；预测区间跨过无效线意味着"未来研究可能得出相反结论"。
+- 研究数少（<5）时，DL 估计器的 CI 往往过窄，推荐 REML + HKSJ。
+
+**发表偏倚**
+- 检验功效不足是常态：研究数 <10 时 Egger 检验几乎无法检出偏倚，此时"阴性结果"不能作为无偏倚的证据。
+- 漏斗图不对称的原因不止发表偏倚，还包括真实异质性、小样本研究质量较差等。
+
+**GRADE**
+- 观察性研究起始为"低"，但若效应量很大、存在剂量反应、或混杂方向明确，可升 1–2 级。
+- 不精确性判断应结合样本量与事件数，而非只看 P 值。
+
+**AI 使用边界**
+- Cochrane 明确要求筛选与数据提取由至少两名人类评价者独立完成；AI 可作优先级排序工具，但不能替代人工。
+- 生成式模型不擅长准确抄录数字，数值必须由人工或结构化解析获得。
+""")
+
+    st.subheader("方法学文献索引")
+    st.caption("以下为检索 PubMed 获得的方法学文献，可作为撰写方法学部分的引用来源。"
+               "本表仅含元数据（题名/期刊/年份/DOI），未下载全文。")
+    lit_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "methodology_literature.csv")
+    if os.path.exists(lit_path):
+        lit = pd.read_csv(lit_path)
+        cat = st.multiselect("按主题筛选", sorted(lit["category"].unique().tolist()),
+                             default=sorted(lit["category"].unique().tolist()))
+        sub = lit[lit["category"].isin(cat)] if cat else lit
+        st.dataframe(sub[["category", "year", "journal", "title", "doi"]],
+                     width="stretch", height=420, hide_index=True)
+        st.caption(f"共 {len(lit)} 条，当前显示 {len(sub)} 条")
+    else:
+        st.info("未找到方法学文献索引表；可运行仓库内脚本重新抓取。")
