@@ -2249,60 +2249,202 @@ if STEP == 6:
 # ⑧ 方法学参考
 # =============================================================================
 if STEP == 7:
-    st.header("方法学参考与自查")
-    st.caption("方法学要点速查与文献索引。")
+    st.header("方法学参考与文献库")
+    st.caption("方法学要点速查，以及可供引用的高被引 Meta 分析文献。")
     with st.expander("这一步的方法学要点", expanded=False):
         st.markdown("""
 这里的内容服务于写作与自查，不影响分析流程。
-文献索引含真实 DOI 与 PMID，可直接引用。
+
+**文献库的用法**：按学科方向筛选，找同类研究的高被引文献作为参照——
+既可用于引言论证"该主题已有大量原始研究"，也可用于讨论中对比本研究的效应量是否一致。
+每条记录带真实 DOI 与 PMID，可直接引用或溯源。
         """)
 
+    ref_tabs = st.tabs(["📖 方法学速查", "📚 文献库"])
 
-    st.subheader("支持的证据合成形式")
-    st.dataframe(pd.DataFrame([
-        {"分析形式": "干预性 · 二分类", "效应量": "OR / RR / RD", "适用场景": "RCT、队列的比较干预效果"},
-        {"分析形式": "干预性 · 连续型", "效应量": "MD / SMD(Hedges g)", "适用场景": "量表、实验室指标"},
-        {"分析形式": "单组率", "效应量": "logit / Freeman-Tukey", "适用场景": "患病率、单臂试验缓解率"},
-        {"分析形式": "相关系数", "效应量": "Fisher z", "适用场景": "关联强度、心理测量"},
-        {"分析形式": "生存分析", "效应量": "HR（log 尺度）", "适用场景": "肿瘤、心血管结局"},
-        {"分析形式": "剂量反应", "效应量": "每单位剂量斜率", "适用场景": "营养、药物剂量梯度"},
-        {"分析形式": "诊断准确性", "效应量": "敏感度/特异度双变量", "适用场景": "诊断试验、筛查工具"},
-        {"分析形式": "网状（间接比较）", "效应量": "Bucher 法", "适用场景": "无直接头对头证据"},
-        {"分析形式": "伞状综述", "效应量": "引用已有 SR/MA", "适用场景": "同一主题多结局汇总"},
-    ]), width="stretch", hide_index=True)
+    # ================= 页签一：方法学速查 =================
+    with ref_tabs[0]:
+        st.markdown("#### 支持的证据合成形式")
+        st.dataframe(pd.DataFrame([
+            {"分析形式": "干预性 · 二分类", "效应量": "OR / RR / RD", "适用场景": "RCT、队列的比较干预效果"},
+            {"分析形式": "干预性 · 连续型", "效应量": "MD / SMD(Hedges g)", "适用场景": "量表、实验室指标"},
+            {"分析形式": "单组率", "效应量": "logit / Freeman-Tukey", "适用场景": "患病率、单臂试验缓解率"},
+            {"分析形式": "相关系数", "效应量": "Fisher z", "适用场景": "关联强度、心理测量"},
+            {"分析形式": "生存分析", "效应量": "HR（log 尺度）", "适用场景": "肿瘤、心血管结局"},
+            {"分析形式": "剂量反应", "效应量": "每单位剂量斜率", "适用场景": "营养、药物剂量梯度"},
+            {"分析形式": "诊断准确性", "效应量": "敏感度/特异度双变量", "适用场景": "诊断试验、筛查工具"},
+            {"分析形式": "网状（间接比较）", "效应量": "Bucher 法", "适用场景": "无直接头对头证据"},
+            {"分析形式": "伞状综述", "效应量": "引用已有 SR/MA", "适用场景": "同一主题多结局汇总"},
+        ]), width="stretch", hide_index=True)
 
-    st.subheader("方法学要点清单")
-    st.markdown("""
-**异质性**
-- I² 只是描述性指标，不能替代对临床与方法学异质性的判断。
-- 研究数 ≥3 时应报告 95% 预测区间；预测区间跨过无效线意味着"未来研究可能得出相反结论"。
-- 研究数少（<5）时，DL 估计器的 CI 往往过窄，推荐 REML + HKSJ。
+        st.markdown("#### 常见误读与正确做法")
+        st.dataframe(pd.DataFrame([
+            {"常见误读": "只看 I² 判断异质性",
+             "为什么不对": "I² 是描述性指标，受研究数与精度影响，不能反映临床异质性",
+             "正确做法": "结合预测区间、临床异质性来源、亚组与回归分析综合判断"},
+            {"常见误读": "亚组分析只看组内 P 值",
+             "为什么不对": "组内显著只说明该组内有效应，不能说明两组之间有差异",
+             "正确做法": "必须看 Q_between 的组间 P 值"},
+            {"常见误读": "Egger 检验阴性 = 无发表偏倚",
+             "为什么不对": "研究数 <10 时检验功效极低，几乎检不出偏倚",
+             "正确做法": "结合漏斗图、trim-and-fill、失安全数综合判断，并在局限性中说明"},
+            {"常见误读": "漏斗图不对称 = 发表偏倚",
+             "为什么不对": "真实异质性、小样本研究质量差也会造成不对称",
+             "正确做法": "排查异质性来源后再考虑发表偏倚"},
+            {"常见误读": "研究数少时用 DL 估计器",
+             "为什么不对": "DL 在小样本时置信区间过窄，易假阳性",
+             "正确做法": "改用 REML 并开 HKSJ 校正"},
+            {"常见误读": "连续型数据直接合并 MD",
+             "为什么不对": "测量工具不同时 MD 无法直接比较",
+             "正确做法": "改用 SMD（Hedges g 含小样本校正），并说明方向"},
+            {"常见误读": "诊断准确性分别合并敏感度与特异度",
+             "为什么不对": "忽略阈值效应造成的负相关，会高估准确性",
+             "正确做法": "用双变量模型或 HSROC 模型"},
+            {"常见误读": "GRADE 只看偏倚风险一个域",
+             "为什么不对": "五个降级域任一触发都会降低证据等级",
+             "正确做法": "逐域判断并记录降级理由"},
+        ]), width="stretch", hide_index=True)
 
-**发表偏倚**
-- 检验功效不足是常态：研究数 <10 时 Egger 检验几乎无法检出偏倚，此时"阴性结果"不能作为无偏倚的证据。
-- 漏斗图不对称的原因不止发表偏倚，还包括真实异质性、小样本研究质量较差等。
+        st.markdown("#### 报告清单速查")
+        _c1, _c2 = st.columns(2)
+        with _c1:
+            st.markdown("""
+**PRISMA 2020 必报项（摘录）**
 
-**GRADE**
-- 观察性研究起始为"低"，但若效应量很大、存在剂量反应、或混杂方向明确，可升 1–2 级。
-- 不精确性判断应结合样本量与事件数，而非只看 P 值。
+- 方案注册号与修订说明
+- 完整检索式（含数据库、日期、限定）
+- 去重与筛选流程（含各阶段剔除数与理由）
+- 效应量指标定义与选择依据
+- 合成方法：模型、τ² 估计器、软件版本
+- 异质性评估方式与结果（I²、τ²、预测区间）
+- 敏感性分析与亚组分析
+- 报告偏倚评估方法与结果
+- 证据确定性分级（GRADE）
+""")
+        with _c2:
+            st.markdown("""
+**Cochrane 关键要求**
 
-**AI 使用边界**
-- Cochrane 明确要求筛选与数据提取由至少两名人类评价者独立完成；AI 可作优先级排序工具，但不能替代人工。
-- 生成式模型不擅长准确抄录数字，数值必须由人工或结构化解析获得。
+- 筛选由至少两名评价者独立完成
+- 数据提取双人核对
+- 检索策略由信息专家参与制定
+- 研究数过少时慎做 Meta 分析，可只做叙述性综合
+- 异质性不能只看统计量，需判断临床与方法学来源
+- 结论须区分统计学意义与临床意义
 """)
 
-    st.subheader("方法学文献索引")
-    st.caption("以下为检索 PubMed 获得的方法学文献，可作为撰写方法学部分的引用来源。"
-               "本表仅含元数据（题名/期刊/年份/DOI），未下载全文。")
-    lit_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                            "methodology_literature.csv")
-    if os.path.exists(lit_path):
-        lit = pd.read_csv(lit_path)
-        cat = st.multiselect("按主题筛选", sorted(lit["category"].unique().tolist()),
-                             default=sorted(lit["category"].unique().tolist()))
-        sub = lit[lit["category"].isin(cat)] if cat else lit
-        st.dataframe(sub[["category", "year", "journal", "title", "doi"]],
-                     width="stretch", height=420, hide_index=True)
-        st.caption(f"共 {len(lit)} 条，当前显示 {len(sub)} 条")
-    else:
-        st.info("未找到方法学文献索引表；可运行仓库内脚本重新抓取。")
+        st.markdown("#### AI 使用的合规边界")
+        st.info(
+            "Cochrane 明确要求筛选与数据提取由人类评价者完成。AI 可用于优先级排序与预筛，"
+            "但不能替代人工判断。生成式模型不擅长准确抄录数字，**所有数值必须由人工录入"
+            "或结构化解析获得**。本工具的 AI 仅输出三分类建议，不参与任何数值生成。",
+            icon="⚖️")
+
+    # ================= 页签二：文献库 =================
+    with ref_tabs[1]:
+        st.markdown(
+            "收录临床医学各方向与中医学各方向的 Meta 分析文献，"
+            "按**被引次数降序**排列，可核查每条记录的 DOI 与 PMID。")
+
+        _lit_paths = [
+            os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "methodology_literature.csv"),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                         "evidence_library.csv"),
+        ]
+        _frames = []
+        for _p in _lit_paths:
+            if os.path.exists(_p):
+                try:
+                    _frames.append(pd.read_csv(_p))
+                except Exception:
+                    pass
+
+        if not _frames:
+            st.info("未找到文献库数据。")
+        else:
+            lib = pd.concat(_frames, ignore_index=True, sort=False)
+            # 统一列名
+            _rename = {"category": "topic", "group": "方向"}
+            lib = lib.rename(columns=_rename)
+            if "方向" not in lib.columns:
+                lib["方向"] = ""
+            for _col in ("title", "journal", "year", "doi", "pmid", "cited", "topic"):
+                if _col not in lib.columns:
+                    lib[_col] = ""
+            lib["cited"] = pd.to_numeric(lib["cited"], errors="coerce").fillna(0).astype(int)
+            # 去重
+            lib["_k"] = lib["pmid"].astype(str).str.strip()
+            lib.loc[lib["_k"] == "", "_k"] = lib["title"].astype(str).str.lower()
+            lib = lib.drop_duplicates("_k").drop(columns=["_k"])
+            lib = lib.sort_values("cited", ascending=False)
+
+            f1, f2, f3 = st.columns([1.4, 1.4, 1.2])
+            with f1:
+                _dirs = [d for d in lib["方向"].dropna().unique().tolist() if str(d).strip()]
+                _sel_dir = st.multiselect("方向", sorted(_dirs),
+                                          default=sorted(_dirs) if _dirs else [])
+            with f2:
+                _topic_pool = lib[lib["方向"].isin(_sel_dir)] if _sel_dir else lib
+                _topics = [t for t in _topic_pool["topic"].dropna().unique().tolist()
+                           if str(t).strip()]
+                _sel_topic = st.multiselect("专题", sorted(_topics), default=[])
+            with f3:
+                _min_cited = st.number_input("最低被引", 0, 50000, 0, step=50)
+
+            _kw = st.text_input("关键词（题名/期刊）", placeholder="如 statin、acupuncture、Lancet")
+            with st.expander("按期刊筛选"):
+                _journals = [j for j in lib["journal"].dropna().unique().tolist()
+                             if str(j).strip()]
+                _sel_j = st.multiselect("期刊", sorted(_journals)[:300], default=[])
+
+            view = lib
+            if _sel_dir:
+                view = view[view["方向"].isin(_sel_dir)]
+            if _sel_topic:
+                view = view[view["topic"].isin(_sel_topic)]
+            if _min_cited:
+                view = view[view["cited"] >= _min_cited]
+            if _kw.strip():
+                k = _kw.strip().lower()
+                view = view[view["title"].astype(str).str.lower().str.contains(k, na=False)
+                            | view["journal"].astype(str).str.lower().str.contains(k, na=False)]
+            if _sel_j:
+                view = view[view["journal"].isin(_sel_j)]
+
+            m1, m2, m3 = st.columns(3)
+            m1.metric("文献库总量", f"{len(lib):,}")
+            m2.metric("当前筛选", f"{len(view):,}")
+            m3.metric("被引 ≥1000", f"{int((lib['cited'] >= 1000).sum()):,}")
+
+            _show = view[["方向", "topic", "title", "journal", "year",
+                          "cited", "doi", "pmid"]].head(500)
+            _show = _show.rename(columns={"topic": "专题", "title": "题名",
+                                          "journal": "期刊", "year": "年份",
+                                          "cited": "被引", "doi": "DOI", "pmid": "PMID"})
+            st.dataframe(_show, width="stretch", height=460, hide_index=True)
+            st.caption(f"显示前 {min(500, len(view))} 条。"
+                       "被引次数来自 Europe PMC 的 citedByCount，随数据库更新会变化。")
+
+            _dl1, _dl2 = st.columns(2)
+            with _dl1:
+                st.download_button(
+                    "下载筛选结果（CSV）",
+                    view[["方向", "topic", "title", "journal", "year",
+                          "cited", "doi", "pmid"]].to_csv(index=False).encode("utf-8-sig"),
+                    file_name="Meta分析文献库_筛选结果.csv", mime="text/csv",
+                    width="stretch")
+            with _dl2:
+                st.download_button(
+                    "下载完整文献库（CSV）",
+                    lib[["方向", "topic", "title", "journal", "year",
+                         "cited", "doi", "pmid"]].to_csv(index=False).encode("utf-8-sig"),
+                    file_name="Meta分析文献库_完整.csv", mime="text/csv",
+                    width="stretch")
+
+            st.markdown("#### 按方向统计")
+            _stat = (lib.groupby("方向")
+                     .agg(文献数=("title", "size"), 中位被引=("cited", "median"),
+                          最高被引=("cited", "max"))
+                     .reset_index().sort_values("文献数", ascending=False))
+            st.dataframe(_stat, width="stretch", hide_index=True)
