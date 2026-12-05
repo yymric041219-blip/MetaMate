@@ -316,17 +316,56 @@ def _goto(i: int) -> None:
     st.rerun()
 
 
+def _quick_save(slot: int) -> None:
+    """一键把当前进度存成项目码，供用户复制留存。
+
+    只做一件事：生成项目码并显示出来。不写服务器、不发网络请求，
+    因此对额度零消耗（纯本地 JSON 压缩）。
+    """
+    state = {
+        "project": st.session_state.project,
+        "papers": st.session_state.papers,
+        "screened": st.session_state.screened,
+        "archived": st.session_state.archived,
+        "logs": st.session_state.logs,
+        "strategies": st.session_state.strategies,
+        "dedup_stats": st.session_state.dedup_stats,
+        "meta_data": st.session_state.meta_data,
+        "dta_data": st.session_state.dta_data,
+    }
+    snap = persistence.build_snapshot(state)
+    slim, notes = persistence.shrink_for_storage(snap)
+    st.session_state[f"_quick_code_{slot}"] = persistence.encode_project_code(slim)
+    st.session_state[f"_quick_desc_{slot}"] = persistence.describe_snapshot(slim)
+    st.session_state[f"_quick_notes_{slot}"] = notes
+
+
 def _next_hint(cur: int, text: str, target: int | None = None) -> None:
-    """在步骤末尾给出「下一步」出口，避免用户不知道往哪走。"""
+    """每个步骤末尾：下一步出口 + 保存当前进度。"""
     st.markdown("---")
-    c1, c2 = st.columns([3, 1])
+    c1, c2, c3 = st.columns([3.4, 1, 1])
     with c1:
         st.caption("下一步：" + text)
     with c2:
+        if st.button("保存进度", key=f"save_{cur}", width="stretch",
+                     help="生成一段项目码，复制保存即可，之后随时粘回来恢复"):
+            _quick_save(cur)
+    with c3:
         tgt = cur + 1 if target is None else target
         if 0 <= tgt < len(STEPS):
             if st.button("继续 →", key=f"next_{cur}", width="stretch"):
                 _goto(tgt)
+
+    # 保存后展示项目码（折叠，不占版面）
+    _code = st.session_state.get(f"_quick_code_{cur}")
+    if _code:
+        with st.expander("进度已保存 —— 点开复制这段码", expanded=True):
+            st.caption(st.session_state.get(f"_quick_desc_{cur}", ""))
+            st.code(_code, language=None)
+            st.caption("完整复制（含开头 MM1-）。下次在任意设备打开本页，"
+                       "粘贴到顶部「接着上次做？」即可恢复。")
+            for _n in st.session_state.get(f"_quick_notes_{cur}", []):
+                st.caption("· " + _n)
 
 
 # 项目标题 + 全局进度
@@ -1045,31 +1084,62 @@ if STEP == 1:
             if up_ft:
                 store = st.session_state.setdefault("_fulltext", {})
                 ok_n, bad_n = 0, 0
-            for f in up_ft:
-                res = fulltext.parse_document(f.getvalue(), f.name)
-                if res["ok"]:
-                    store[f.name] = {
-                        "text": res["text"], "format": res["format"],
-                        "chars": res["chars"], "source": "手动上传",
-                        "meta": res.get("meta", {}),
-                    }
-                    ok_n += 1
-                else:
-                    bad_n += 1
-                st.markdown(f"**{f.name}** — 识别为 {res['format'].upper()}，"
-                            f"{res['chars']} 字"
-                            + ("（疑似扫描版）" if res.get("scanned") else ""))
-                for w in res["warnings"]:
-                    st.warning(w)
-                if res["ok"]:
-                    meta = res.get("meta", {})
-                    if meta.get("title_guess"):
-                        st.caption(f"题名猜测：{meta['title_guess']}")
-                    with st.expander("预览正文前 1200 字"):
-                        st.text(res["text"][:1200])
-                st.markdown("---")
-            st.success(f"解析完成：成功 {ok_n} 个，失败 {bad_n} 个")
-            add_log("上传全文解析", f"{len(up_ft)} 个文件，成功 {ok_n}")
+                new_records = []
+                for f in up_ft:
+                    res = fulltext.parse_document(f.getvalue(), f.name)
+                    if res["ok"]:
+                        meta = res.get("meta", {}) or {}
+                        title = (meta.get("title_guess") or "").strip() \
+                            or os.path.splitext(f.name)[0]
+                        doi = (meta.get("doi") or "").strip()
+                        year = (meta.get("year") or "").strip()
+                        payload = {
+                            "text": res["text"], "format": res["format"],
+                            "chars": res["chars"], "source": "手动上传",
+                            "meta": meta,
+                        }
+                        # 关键修复：用 DOI 与题名双键存储，
+                        # 筛选时是按 DOI/题名查找的，存文件名永远匹配不上
+                        for _k in {_norm_doi_key(doi), title}:
+                            if _k:
+                                store[_k] = payload
+                        # 生成题录记录，使其真正进入筛选列表
+                        rec = importers._blank_record()
+                        rec.update({
+                            "title": title, "doi": doi, "year": year,
+                            "pub_date": year,
+                            "abstract": fulltext.screening_excerpt(res["text"], 900),
+                            "source_db": "PDF上传", "import_file": f.name,
+                            "pub_types": res["format"].upper() + " 全文",
+                        })
+                        new_records.append(rec)
+                        ok_n += 1
+                    else:
+                        bad_n += 1
+                    st.markdown(f"**{f.name}** — 识别为 {res['format'].upper()}，"
+                                f"{res['chars']} 字"
+                                + ("（疑似扫描版）" if res.get("scanned") else ""))
+                    for w in res["warnings"]:
+                        st.warning(w)
+                    if res["ok"]:
+                        meta = res.get("meta", {})
+                        if meta.get("title_guess"):
+                            st.caption(f"题名识别：{meta['title_guess']}")
+                        with st.expander("预览正文前 1200 字"):
+                            st.text(res["text"][:1200])
+                    st.markdown("---")
+
+                # 把解析出的题录并入检索池，自动去重后进入筛选列表
+                if new_records:
+                    merged = list(st.session_state.papers) + new_records
+                    uni, dst = searching.deduplicate(merged)
+                    st.session_state.papers = merged
+                    st.session_state.screened = uni
+                    st.session_state.dedup_stats = dst
+                st.success(f"解析完成：成功 {ok_n} 个，失败 {bad_n} 个"
+                           + (f"；已加入筛选列表 {len(new_records)} 条" if new_records else ""))
+                add_log("上传全文解析",
+                        f"{len(up_ft)} 个文件，成功 {ok_n}，入列表 {len(new_records)}")
 
         # 已就绪的全文
         store = st.session_state.get("_fulltext") or {}
@@ -2772,3 +2842,18 @@ if STEP == 7:
                          最高被引=("cited", "max"))
                     .reset_index().sort_values("文献数", ascending=False))
             st.dataframe(st.session_state["_lib_stat"], width="stretch", hide_index=True)
+
+    # 第 8 步末尾同样提供保存进度（与其它步骤一致）
+    st.markdown("---")
+    _sc1, _sc2 = st.columns([3.4, 1])
+    with _sc1:
+        st.caption("下一步：可打包项目存档带走，或从顶部步骤条回到任意一步修改。")
+    with _sc2:
+        if st.button("保存进度", key="save_7", width="stretch"):
+            _quick_save(7)
+    _code7 = st.session_state.get("_quick_code_7")
+    if _code7:
+        with st.expander("进度已保存 —— 点开复制这段码", expanded=True):
+            st.caption(st.session_state.get("_quick_desc_7", ""))
+            st.code(_code7, language=None)
+            st.caption("完整复制（含开头 MM1-），下次粘贴到顶部「接着上次做？」即可恢复。")
