@@ -341,53 +341,99 @@ with _hdr2:
         unsafe_allow_html=True)
     st.progress(_done_n / max(len(STEPS), 1))
 
-# 顶部导航：一条紧凑的步骤条（可点击）+ 清晰的当前步骤标题
+# 顶部导航：带名称的可点击步骤条（点一下即进入该步）
 st.markdown("""
 <style>
-.mm-bar{display:flex;align-items:center;gap:0;margin:6px 0 4px;user-select:none}
-.mm-bar .seg{flex:1;height:5px;background:#e8edf3;border-radius:3px;margin-right:4px;
- transition:background .2s}
-.mm-bar .seg.done{background:#34b37e}
-.mm-bar .seg.cur{background:#1a6fd4}
-.mm-cur{display:flex;align-items:baseline;gap:10px;margin:12px 0 2px}
-.mm-cur .idx{font-size:12px;font-weight:700;color:#1a6fd4;letter-spacing:.06em}
-.mm-cur .nm{font-size:22px;font-weight:700;color:#16202b;letter-spacing:-.01em}
-.mm-cur .grp{font-size:12px;color:#8494a6;background:#f2f6fb;border-radius:10px;padding:2px 9px}
+/* 步骤导航：radio 渲染成横向胶囊，保留完整名称 */
+div[data-testid="stRadio"] > label { display: none; }
+div[data-testid="stRadio"] > div[role="radiogroup"] {
+  display: flex; gap: 4px; flex-wrap: nowrap; overflow-x: auto;
+  padding-bottom: 2px;
+}
+div[data-testid="stRadio"] > div[role="radiogroup"] > label {
+  flex: 1 1 0; min-width: 78px;
+  background: #f4f7fa; border: 1px solid #e4e9f0; border-radius: 9px;
+  padding: 7px 6px 6px; text-align: center; cursor: pointer;
+  transition: background .12s, border-color .12s, transform .08s;
+}
+div[data-testid="stRadio"] > div[role="radiogroup"] > label:hover {
+  background: #eaf2fd; border-color: #bcd6f5;
+}
+div[data-testid="stRadio"] > div[role="radiogroup"] > label:active { transform: scale(.97); }
+/* 隐藏原生圆点 */
+div[data-testid="stRadio"] > div[role="radiogroup"] > label > div:first-child { display: none; }
+div[data-testid="stRadio"] > div[role="radiogroup"] > label p {
+  font-size: 12px; font-weight: 600; color: #42536a; margin: 0; line-height: 1.35;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* 当前步骤高亮 */
+div[data-testid="stRadio"] > div[role="radiogroup"] > label:has(input:checked) {
+  background: #1a6fd4; border-color: #1a6fd4; box-shadow: 0 1px 5px rgba(26,111,212,.28);
+}
+div[data-testid="stRadio"] > div[role="radiogroup"] > label:has(input:checked) p { color: #fff; }
+/* 当前步骤大字标题 */
+.mm-cur{display:flex;align-items:baseline;gap:9px;margin:10px 0 0}
+.mm-cur .idx{font-size:11.5px;font-weight:700;color:#1a6fd4;letter-spacing:.05em}
+.mm-cur .nm{font-size:21px;font-weight:700;color:#16202b;letter-spacing:-.01em}
+.mm-cur .grp{font-size:11.5px;color:#8494a6;background:#f2f6fb;border-radius:9px;padding:2px 8px}
 </style>
 """, unsafe_allow_html=True)
 
-_segs = []
-for _i in range(len(STEPS)):
-    _c = "seg"
-    if _i == STEP:
-        _c += " cur"
-    elif _step_done(_i):
-        _c += " done"
-    _segs.append(f"<div class='{_c}'></div>")
-st.markdown(f"<div class='mm-bar'>{''.join(_segs)}</div>", unsafe_allow_html=True)
+# 步骤选项：编号 + 名称（已完成的加 ✓）
+_step_labels = []
+for _i, (_nm, _g) in enumerate(STEPS):
+    _mark = "✓" if (_step_done(_i) and _i != STEP) else str(_i + 1)
+    _step_labels.append(f"{_mark} {_nm}")
 
-# 当前步骤标题：让人一眼知道在哪
+# 用 radio 实现"点一下即进入"。关键优化：改用 on_change 回调，
+# 让点击时立即更新 step_idx，本次重跑直接渲染新步骤，省掉一次全量渲染。
+_step_labels = []
+for _i, (_nm, _g) in enumerate(STEPS):
+    _mark = "✓" if (_step_done(_i) and _i != STEP) else str(_i + 1)
+    _step_labels.append(f"{_mark} {_nm}")
+
+
+def _on_step_pick():
+    """用户点击步骤条时的回调：直接改索引，无需再 rerun。"""
+    picked = st.session_state.get("step_radio")
+    try:
+        st.session_state.step_idx = _step_labels.index(picked)
+    except (ValueError, AttributeError):
+        pass
+
+
+def _goto_step(target: int):
+    """上一步/下一步的回调：同时同步 radio 的值，保证两者不打架。"""
+    target = max(0, min(len(STEPS) - 1, target))
+    st.session_state.step_idx = target
+    try:
+        st.session_state.step_radio = _step_labels[target]
+    except IndexError:
+        pass
+
+
+# 保证 radio 的当前值与 step_idx 一致（步骤完成状态变化会让 label 的 ✓ 改变）
+if st.session_state.get("step_radio") not in _step_labels:
+    st.session_state.step_radio = _step_labels[STEP]
+
+st.radio("步骤", _step_labels, horizontal=True, label_visibility="collapsed",
+         key="step_radio", on_change=_on_step_pick)
+
+# 当前步骤标题
 _nm_cur, _grp_cur = STEPS[STEP]
 st.markdown(
     f"<div class='mm-cur'><span class='idx'>第 {STEP + 1} / {len(STEPS)} 步</span>"
     f"<span class='nm'>{_nm_cur}</span>"
     f"<span class='grp'>{_grp_cur}</span></div>", unsafe_allow_html=True)
 
-# 导航控件：上一步 / 步骤名（下拉跳转）/ 下一步
-_nav = st.columns([1.1, 3.2, 1.1])
+# 上一步 / 下一步：用 on_click 回调，点击即生效，不再 st.rerun()
+_nav = st.columns([1, 1])
 with _nav[0]:
-    if st.button("← 上一步", disabled=(STEP == 0), width="stretch", key="prev_step"):
-        st.session_state.step_idx = max(0, STEP - 1)
+    st.button("← 上一步", disabled=(STEP == 0), width="stretch", key="prev_step",
+              on_click=_goto_step, args=(STEP - 1,))
 with _nav[1]:
-    _labels = [f"{i + 1}. {nm}" for i, (nm, _g) in enumerate(STEPS)]
-    _pick = st.selectbox("跳转到步骤", _labels, index=STEP,
-                         label_visibility="collapsed", key="step_jump")
-    if _labels.index(_pick) != STEP:
-        st.session_state.step_idx = _labels.index(_pick)
-with _nav[2]:
-    if st.button("下一步 →", disabled=(STEP == len(STEPS) - 1), width="stretch",
-                 key="next_step"):
-        st.session_state.step_idx = min(len(STEPS) - 1, STEP + 1)
+    st.button("下一步 →", disabled=(STEP == len(STEPS) - 1), width="stretch",
+              key="next_step", on_click=_goto_step, args=(STEP + 1,))
 
 
 # ---- 新会话的恢复入口：避免"一退出就得从头再来" ----
@@ -1782,6 +1828,9 @@ if STEP == 4:
                                      "year": "年份", "cited": "被引", "doi": "DOI"})
                         st.dataframe(_show_sim, width="stretch", hide_index=True,
                                      height=min(300, 50 + 38 * len(_show_sim)))
+                else:
+                    st.caption("提示：填写项目名称或 PICO 后，这里会自动列出文献库中的同类高被引研究，"
+                               "供讨论时对比。")
 
                 # ---- 结论判读：把方法学标准落到界面上 ----
                 _interpret = _interp_result(res, log_scale)
@@ -2588,27 +2637,26 @@ if STEP == 7:
             "收录临床医学各方向与中医学各方向的 Meta 分析文献，"
             "按**被引次数降序**排列，可核查每条记录的 DOI 与 PMID。")
 
-        _lit_paths = [
-            os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         "methodology_literature.csv"),
-            os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                         "evidence_library.csv"),
-        ]
-        _frames = []
-        for _p in _lit_paths:
-            if os.path.exists(_p):
-                try:
-                    _frames.append(pd.read_csv(_p))
-                except Exception:
-                    pass
-
-        if not _frames:
-            st.info("未找到文献库数据。")
-        else:
+        # 文献库加载与合并只做一次，之后复用（原来每次渲染都重读 CSV + 去重，是主要卡顿源）
+        def _build_lib_cached():
+            _lit_paths = [
+                os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "methodology_literature.csv"),
+                os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "evidence_library.csv"),
+            ]
+            _frames = []
+            for _p in _lit_paths:
+                if os.path.exists(_p):
+                    try:
+                        _frames.append(pd.read_csv(_p))
+                    except Exception:
+                        pass
+            if not _frames:
+                return None
             _norm = []
             for _f in _frames:
                 _d = _f.copy()
-                # 两个数据源列名不同，统一到同一套；逐列映射避免同名覆盖
                 _map = {}
                 if "category" in _d.columns and "topic" not in _d.columns:
                     _map["category"] = "topic"
@@ -2624,16 +2672,27 @@ if STEP == 7:
                     if c not in _d.columns:
                         _d[c] = "" if c != "cited" else 0
                 _norm.append(_d)
-            lib = pd.concat(_norm, ignore_index=True, sort=False)
-            lib["cited"] = pd.to_numeric(lib["cited"], errors="coerce").fillna(0).astype(int)
-            # 去重：优先 PMID，其次 DOI，最后题名
-            lib["_k"] = lib["pmid"].astype(str).str.strip()
-            lib.loc[lib["_k"].isin(["", "nan"]), "_k"] = \
-                lib["doi"].astype(str).str.strip().str.lower()
-            lib.loc[lib["_k"].isin(["", "nan"]), "_k"] = \
-                lib["title"].astype(str).str.lower()
-            lib = lib.drop_duplicates("_k").drop(columns=["_k"])
-            lib = lib.sort_values("cited", ascending=False)
+            _lib = pd.concat(_norm, ignore_index=True, sort=False)
+            _lib["cited"] = pd.to_numeric(_lib["cited"], errors="coerce").fillna(0).astype(int)
+            _lib["_k"] = _lib["pmid"].astype(str).str.strip()
+            _lib.loc[_lib["_k"].isin(["", "nan"]), "_k"] = \
+                _lib["doi"].astype(str).str.strip().str.lower()
+            _lib.loc[_lib["_k"].isin(["", "nan"]), "_k"] = \
+                _lib["title"].astype(str).str.lower()
+            _lib = _lib.drop_duplicates("_k").drop(columns=["_k"])
+            _lib = _lib.sort_values("cited", ascending=False).reset_index(drop=True)
+            # 预先算好小写题名与期刊，筛选时不必反复转换（这是逐行 apply 的开销来源）
+            _lib["_title_l"] = _lib["title"].astype(str).str.lower()
+            _lib["_journal_l"] = _lib["journal"].astype(str).str.lower()
+            return _lib
+
+        if "_lib_cache" not in st.session_state:
+            st.session_state["_lib_cache"] = _build_lib_cached()
+        lib = st.session_state["_lib_cache"]
+
+        if lib is None or not len(lib):
+            st.info("未找到文献库数据。")
+        else:
 
             f1, f2, f3 = st.columns([1.4, 1.4, 1.2])
             with f1:
@@ -2683,24 +2742,33 @@ if STEP == 7:
                        "被引次数来自 Europe PMC 的 citedByCount，随数据库更新会变化。")
 
             _dl1, _dl2 = st.columns(2)
+            _COLS = ["方向", "topic", "title", "journal", "year", "cited", "doi", "pmid"]
             with _dl1:
-                st.download_button(
-                    "下载筛选结果（CSV）",
-                    view[["方向", "topic", "title", "journal", "year",
-                          "cited", "doi", "pmid"]].to_csv(index=False).encode("utf-8-sig"),
-                    file_name="Meta分析文献库_筛选结果.csv", mime="text/csv",
-                    width="stretch")
+                # 先点按钮再生成文件：避免每次渲染都做一次 1.7MB 的 CSV 转换
+                if st.button("准备筛选结果 CSV", width="stretch", key="prep_view_csv"):
+                    st.session_state["_csv_view"] = \
+                        view[_COLS].to_csv(index=False).encode("utf-8-sig")
+                if st.session_state.get("_csv_view"):
+                    st.download_button(
+                        "下载筛选结果（CSV）", st.session_state["_csv_view"],
+                        file_name="Meta分析文献库_筛选结果.csv", mime="text/csv",
+                        width="stretch")
             with _dl2:
-                st.download_button(
-                    "下载完整文献库（CSV）",
-                    lib[["方向", "topic", "title", "journal", "year",
-                         "cited", "doi", "pmid"]].to_csv(index=False).encode("utf-8-sig"),
-                    file_name="Meta分析文献库_完整.csv", mime="text/csv",
-                    width="stretch")
+                if st.button("准备完整文献库 CSV", width="stretch", key="prep_all_csv"):
+                    st.session_state["_csv_all"] = \
+                        lib[_COLS].to_csv(index=False).encode("utf-8-sig")
+                if st.session_state.get("_csv_all"):
+                    st.download_button(
+                        "下载完整文献库（CSV）", st.session_state["_csv_all"],
+                        file_name="Meta分析文献库_完整.csv", mime="text/csv",
+                        width="stretch")
 
             st.markdown("#### 按方向统计")
-            _stat = (lib.groupby("方向")
-                     .agg(文献数=("title", "size"), 中位被引=("cited", "median"),
-                          最高被引=("cited", "max"))
-                     .reset_index().sort_values("文献数", ascending=False))
-            st.dataframe(_stat, width="stretch", hide_index=True)
+            # 统计结果也缓存，避免每帧重算
+            if "_lib_stat" not in st.session_state:
+                st.session_state["_lib_stat"] = (
+                    lib.groupby("方向")
+                    .agg(文献数=("title", "size"), 中位被引=("cited", "median"),
+                         最高被引=("cited", "max"))
+                    .reset_index().sort_values("文献数", ascending=False))
+            st.dataframe(st.session_state["_lib_stat"], width="stretch", hide_index=True)
